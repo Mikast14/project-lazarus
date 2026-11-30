@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useBackendStatus } from './backend'
 import { FLIGHT_S, PLANETS, PROGRESS, type PlanetId } from './data'
 import { Intro } from './Intro'
 import { Minigame } from './Minigame'
@@ -52,6 +53,7 @@ export default function App() {
   const [pending, setPending] = useState<PlanetId | null>(null) // camera is flying there
   const [hovered, setHovered] = useState<PlanetId | null>(null)
   const [notice, setNotice] = useState('')
+  const link = useBackendStatus() // live state of the Flask backend
   const [sound, setSoundOn] = useState(false) // off until the player asks for it
   const [returning, setReturning] = useState(false) // camera is flying back to Gargantua
   const current = useRef(view)
@@ -97,7 +99,8 @@ export default function App() {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     sfx.deny()
-    setNotice('NAV-COM OFFLINE. Verification link not connected.') // design phase: no backend yet
+    // the backend has no verification endpoint yet; that arrives with the planet challenges
+    setNotice(link === 'online' ? 'NAV-COM ONLINE. Verification not available yet.' : 'NAV-COM OFFLINE. Verification link not connected.')
   }
 
   const home = !view && !pending && !returning && !intro && !settling
@@ -191,7 +194,7 @@ export default function App() {
             <div className="flex flex-1 items-center justify-between gap-4">
               <ul className="mb-8 hidden w-48 self-end border-l border-white/15 pl-3 text-[10px] tracking-[.2em] md:block">
                 <li className="mb-2 tracking-[.3em] text-white/40">SHIP SYSTEMS</li>
-                {SYSTEMS.map(([name, value, ok]) => (
+                {[...SYSTEMS, ['NAV-COM LINK', link === 'checking' ? 'CHECKING' : link.toUpperCase(), link === 'online'] as const].map(([name, value, ok]) => (
                   <li key={name} className="flex justify-between py-0.5">
                     <span className="text-white/50">{name}</span>
                     <span className={ok ? 'text-white/80' : 'text-amber-300'}>{value}</span>
