@@ -11,6 +11,4 @@ __pycache__/
 # published. The app falls back to its built-in organ when this file is absent.
 frontend/public/music.mp3
 
-# The backend holds the challenge flags and the intended solutions in plain text. It is kept out
-# of the public repository so the challenge is not spoiled. Remove this line to include it.
-backend/
+# Virtualenv under backend/ is already covered by .venv/ above.
