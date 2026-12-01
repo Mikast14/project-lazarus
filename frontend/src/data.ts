@@ -51,7 +51,6 @@ export const MOCK = {
     telemetry: Array.from({ length: 24 }, (_, i) => ({
       t: i, wave_height_m: +(0.4 + (i / 23) ** 6 * 1200).toFixed(1), period_s: 3600,
       hull_stress_pct: +Math.min(100, 2 + (i / 23) ** 5 * 140).toFixed(1) })),
-    restricted: 2,
     // What the Endurance found: Miller landed only hours before, by her own clock, and did not survive the first wave.
     wreckage: [
       { at: 'SCAN 01', source: 'RANGER 1', text: 'Beacon located in shallow water. It is repeating her first transmission on a loop.' },
@@ -60,13 +59,8 @@ export const MOCK = {
       { at: 'SCAN 04', source: 'CASE', text: 'Elapsed since touchdown: a few hours here. More than a decade on Earth.' },
       { at: 'SCAN 05', source: 'RANGER 1', text: 'No survivor located. Search ended: next wave inbound.' },
     ],
-    messages: [
-      { id: 1, sent_at: 'T+00:04', sender: 'MILLER', subject: 'Touchdown', body: 'Landed in shallow water. Knee deep everywhere. Beginning survey.' },
-      { id: 2, sent_at: 'T+00:31', sender: 'MILLER', subject: 'Survey 1', body: 'Water, organics present. No land sighted. Horizon looks mountainous.' },
-      { id: 3, sent_at: 'T+00:52', sender: 'STATION', subject: 'Automated', body: 'Wave sensor array online. Baseline period 3600 s.' },
-      { id: 5, sent_at: 'T+01:08', sender: 'STATION', subject: 'Automated', body: 'Hull stress warning. Wave height exceeds sensor range.' },
-      { id: 7, sent_at: 'T+01:10', sender: 'STATION', subject: 'Automated', body: 'Beacon switched to loop mode. No operator input.' },
-    ],
+    // The message log and the sensor archive come from /api/miller (stations/Miller.tsx); the telemetry
+    // above is only the wave chart's fallback when no backend answers.
   },
   mann: {
     reports: [

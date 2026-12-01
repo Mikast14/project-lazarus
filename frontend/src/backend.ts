@@ -71,6 +71,42 @@ export async function api(path: string, body?: unknown, method = 'POST'): Promis
   }
 }
 
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number | 'offline'; error: string }
+
+// Like api() above for a GET, but a backend error keeps its status and message (403 'access code
+// rejected'), so a screen can tell a refusal from a lost link; no JSON answer at all counts as offline.
+export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
+  try {
+    const res = await fetch('/api' + path, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
+    const body: unknown = await res.json()
+    if (res.ok) return { ok: true, data: body as T }
+    const error = (body as { error?: unknown } | null)?.error
+    return { ok: false, status: res.status, error: typeof error === 'string' ? error : `error ${res.status}` }
+  } catch {
+    return { ok: false, status: 'offline', error: 'station link offline' }
+  }
+}
+
+const RETRY_MS = 5_000
+
+// Loads a JSON endpoint for a station panel, and tries again while it fails: the automatic sign-in may
+// still be running when the screen opens, or Flask may come up later. undefined while the first try runs.
+export function useApi<T>(path: string): ApiResult<T> | undefined {
+  const [result, setResult] = useState<ApiResult<T>>()
+  useEffect(() => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const run = () => apiGet<T>(path).then(r => {
+      if (!alive) return
+      setResult(r)
+      if (!r.ok) timer = setTimeout(run, RETRY_MS)
+    })
+    run()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [path])
+  return result
+}
+
 // Current state of the link to the backend, re-checked every few seconds so it follows Flask
 // going down or coming back while the page is open.
 export function useBackendStatus(): LinkState {
