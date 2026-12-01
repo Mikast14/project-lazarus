@@ -1,12 +1,22 @@
+import os
+import secrets
+
 from flask import Flask, jsonify
 
-from database import get_db, init_db
-from planets import PLANETS
+from database import get_db, init_db, planets
 
 app = Flask(__name__)
-init_db()   # creates empty tables if needed; run seed.py once to fill them
 
-for planet in PLANETS:
+# Signs the Flask session cookie used for logging in. On the VM it comes from the env file outside
+# the repo. Locally a random key is fine: logins just reset when Flask restarts.
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
+if not app.config["SECRET_KEY"]:
+    app.config["SECRET_KEY"] = secrets.token_hex(32)
+    print("SECRET_KEY not set; using a random key for this run.")
+
+init_db()   # creates any missing tables; run seed.py once to fill them
+
+for planet in planets():
     app.register_blueprint(planet.bp)
 
 @app.get("/api/status")

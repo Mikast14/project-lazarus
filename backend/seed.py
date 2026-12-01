@@ -1,43 +1,18 @@
 """Rebuild the test database from scratch: python seed.py
 
-Everyone gets the same schema, users and station data. Secrets (the three real flags and the
-admin password) never live in this public repo. They are read, in this order, from:
-  1. environment variables LAZARUS_FLAG_MILLER, LAZARUS_FLAG_MANN, LAZARUS_FLAG_EDMUNDS,
-     LAZARUS_ADMIN_PASSWORD
-  2. secrets.local.json next to this file (git-ignored; copy secrets.example.json)
-Missing flags fall back to obvious placeholders; a missing admin password is generated and printed.
+Deletes database.db, creates every table, adds the two test users and calls seed(conn) of each
+planet. Running it again resets everything, mission progress included. All data is fictional.
+Flags are not seeded: the backend reads them from FLAG_MILLER, FLAG_MANN and FLAG_EDMUNDS.
 """
-import json
-import os
 import secrets
-from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-from database import DATABASE, get_db, init_db
-from planets import PLANETS
+from database import DATABASE, get_db, init_db, planets
 
-SECRETS_FILE = Path(__file__).parent / "secrets.local.json"
-
-# The crew passwords are part of the challenge (the player logs in as cooper), so they may be public.
-USERS = [
-    # (username, password or None for the secret admin password, role)
-    ("cooper", "endurance", "crew"),
-    ("romilly", "wormhole", "crew"),
-    ("mann", "lazarus", "crew"),
-    ("tars", None, "admin"),
-]
-
-
-def load_secrets():
-    found = json.loads(SECRETS_FILE.read_text(encoding="utf-8")) if SECRETS_FILE.exists() else {}
-    for planet in ("miller", "mann", "edmunds"):
-        env = os.environ.get(f"LAZARUS_FLAG_{planet.upper()}")
-        if env:
-            found.setdefault("flags", {})[planet] = env
-    if os.environ.get("LAZARUS_ADMIN_PASSWORD"):
-        found["admin_password"] = os.environ["LAZARUS_ADMIN_PASSWORD"]
-    return found
+# rookie is the player's account; its password is public and goes in the TryHackMe room.
+# commander may change things; its password is random on every seed and shown once.
+PLAYER_PASSWORD = "rookie"
 
 
 def main():
@@ -45,33 +20,20 @@ def main():
         DATABASE.unlink()
     init_db()
 
-    found = load_secrets()
-    flags = found.get("flags", {})
-    admin_password = found.get("admin_password")
-    if not admin_password:
-        admin_password = secrets.token_urlsafe(12)
-        print(f"No admin password set; generated one for 'tars': {admin_password}")
-
+    commander_password = secrets.token_urlsafe(12)
     conn = get_db()
-    users = {}
-    for username, password, role in USERS:
-        users[username] = conn.execute(
-            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-            (username, generate_password_hash(password or admin_password), role)).lastrowid
-
-    for planet in PLANETS:
-        planet.seed(conn, users)
-
-    for name in ("miller", "mann", "edmunds"):
-        value = flags.get(name)
-        if not value:
-            value = f"FLAG{{placeholder-{name}}}"
-            print(f"No real flag for {name}; using placeholder {value}")
-        conn.execute("INSERT INTO flags (planet, value) VALUES (?, ?)", (name, value))
-
+    conn.executemany(
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+        [("rookie", generate_password_hash(PLAYER_PASSWORD), "crew"),
+         ("commander", generate_password_hash(commander_password), "officer")])
+    for planet in planets():
+        planet.seed(conn)
     conn.commit()
     conn.close()
+
     print(f"Database rebuilt at {DATABASE}")
+    print(f"  rookie    / {PLAYER_PASSWORD}  (crew)")
+    print(f"  commander / {commander_password}  (officer, shown only now)")
 
 
 if __name__ == "__main__":

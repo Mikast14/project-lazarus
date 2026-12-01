@@ -12,6 +12,3 @@ __pycache__/
 frontend/public/music.mp3
 
 # Virtualenv under backend/ is already covered by .venv/ above.
-
-# Real flags and the admin password for seed.py. Never commit this file.
-backend/secrets.local.json
