@@ -18,6 +18,37 @@ async function check(): Promise<LinkState> {
   }
 }
 
+export type User = { username: string; role: string }
+
+const asUser = (body: unknown): User | null => {
+  const u = body as Partial<User> | null
+  return u && typeof u.username === 'string' && typeof u.role === 'string' ? { username: u.username, role: u.role } : null
+}
+
+// Who the backend says is logged in; null when nobody is, or when the backend cannot be reached.
+export async function whoAmI(): Promise<User | null> {
+  try {
+    const res = await fetch('/api/me', { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
+    return res.ok ? asUser(await res.json()) : null
+  } catch {
+    return null
+  }
+}
+
+// The browser keeps the login cookie and sends it with every later /api request by itself.
+export async function signIn(username: string, password: string): Promise<User | 'denied' | 'offline'> {
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }),
+      signal: AbortSignal.timeout(10_000),   // checking a password hash is slow on purpose
+    })
+    if (res.status === 400 || res.status === 401) return 'denied'
+    return (res.ok && asUser(await res.json())) || 'offline'
+  } catch {
+    return 'offline'
+  }
+}
+
 // Current state of the link to the backend, re-checked every few seconds so it follows Flask
 // going down or coming back while the page is open.
 export function useBackendStatus(): LinkState {
