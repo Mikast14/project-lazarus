@@ -32,6 +32,17 @@ npm run dev
 
 Then open http://localhost:5173.
 
+For the live backend status in the HUD, start Flask in a second terminal (Python 3.9+):
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python app.py
+```
+
+It listens on port 5001 (5000 is taken by AirPlay Receiver on macOS); Vite proxies `/api` to it.
+
 ## Publishing
 
 Every push to `main` rebuilds the site and republishes it to the live link (see `.github/workflows/publish.yml`). It takes about a minute.
