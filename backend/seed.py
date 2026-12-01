@@ -24,8 +24,9 @@ def main():
     conn = get_db()
     conn.executemany(
         "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-        [("rookie", generate_password_hash(PLAYER_PASSWORD), "crew"),
-         ("commander", generate_password_hash(commander_password), "officer")])
+        # pbkdf2, not werkzeug's default scrypt: macOS system Python has no hashlib.scrypt
+        [("rookie", generate_password_hash(PLAYER_PASSWORD, method="pbkdf2:sha256"), "crew"),
+         ("commander", generate_password_hash(commander_password, method="pbkdf2:sha256"), "officer")])
     for planet in planets():
         planet.seed(conn)
     conn.commit()
