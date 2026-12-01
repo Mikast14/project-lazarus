@@ -1,0 +1,86 @@
+"""Tests for logging in and the Edmunds landing advice. Run from backend/: python -m unittest
+
+Uses a temporary database, never database.db.
+"""
+import tempfile
+import unittest
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
+
+import database
+
+_tmp = tempfile.TemporaryDirectory()
+database.DATABASE = Path(_tmp.name) / "test.db"   # must be set before app is imported
+
+import app       # noqa: E402
+import edmunds   # noqa: E402
+
+BEACON = {"site": "edmunds", "advice": "Landing zone clear.", "source": "edmunds-beacon"}
+
+
+class EdmundsAdviceTest(unittest.TestCase):
+    def setUp(self):
+        if database.DATABASE.exists():
+            database.DATABASE.unlink()
+        database.init_db()
+        conn = database.get_db()
+        conn.execute("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                     ("rookie", generate_password_hash("rookie", method="pbkdf2:sha256"), "crew"))
+        edmunds.seed(conn)
+        conn.commit()
+        conn.close()
+        self.client = app.app.test_client()
+
+    def login(self, password="rookie"):
+        return self.client.post("/api/login", json={"username": "rookie", "password": password})
+
+    def test_login(self):
+        self.assertEqual(self.login("wrong").status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json={"username": "nobody", "password": "x"}).status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json=["not", "an", "object"]).status_code, 400)
+        self.assertIsNone(self.client.get("/api/me").get_json())
+        self.assertEqual(self.login().get_json()["role"], "crew")
+        self.assertEqual(self.client.get("/api/me").get_json()["username"], "rookie")
+
+    def test_advice_needs_login(self):
+        self.assertEqual(self.client.get("/api/users").status_code, 401)
+        self.assertEqual(self.client.get("/api/edmunds/advice").status_code, 401)
+        self.assertEqual(self.client.post("/api/edmunds/advice", json=BEACON).status_code, 401)
+
+    def test_list_shows_signed_and_unsigned_advice(self):
+        self.login()
+        advice = self.client.get("/api/edmunds/advice").get_json()
+        self.assertEqual(len(advice), 3)
+        self.assertEqual([bool(row["signature"]) for row in advice], [True, True, False])
+
+    def test_beacon_advice_needs_a_valid_signature(self):
+        self.login()
+        post = lambda **extra: self.client.post("/api/edmunds/advice", json={**BEACON, **extra}).status_code
+        self.assertEqual(post(), 400)
+        self.assertEqual(post(signature="made-up"), 400)
+        self.assertEqual(post(signature="handtekening-é"), 400)
+        self.assertEqual(post(signature=edmunds.sign(**BEACON)), 201)
+
+    def test_bad_input_is_rejected(self):
+        self.login()
+        post = lambda body: self.client.post("/api/edmunds/advice", json=body).status_code
+        self.assertEqual(post({}), 400)
+        self.assertEqual(post({**BEACON, "advice": ""}), 400)
+        self.assertEqual(post({**BEACON, "site": "x" * 501}), 400)
+        self.assertEqual(post({**BEACON, "signature": 42}), 400)
+
+    def test_deliberate_flaw_simulation_advice_skips_the_signature(self):
+        # Vulnerability 5 (KAN-46). If this fails, someone fixed the challenge.
+        self.login()
+        response = self.client.post("/api/edmunds/advice", json={**BEACON, "source": "simulation-run-9"})
+        self.assertEqual(response.status_code, 201)
+        conn = database.get_db()
+        row = conn.execute("SELECT u.username FROM edmunds_landing_advice a JOIN users u ON u.id = a.created_by"
+                           " WHERE a.id = ?", (response.get_json()["id"],)).fetchone()
+        conn.close()
+        self.assertEqual(row["username"], "rookie")
+
+
+if __name__ == "__main__":
+    unittest.main()

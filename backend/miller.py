@@ -2,9 +2,9 @@
 
 Endpoints for KAN-40, KAN-41 and KAN-42 go here. All data below is fictional test data.
 """
-from flask import Blueprint, jsonify
+from flask import Blueprint, g, jsonify
 
-from auth import current_user, login_required
+from auth import login_required
 from database import get_db
 
 bp = Blueprint("miller", __name__, url_prefix="/api/miller")
@@ -48,7 +48,7 @@ def _message(row):
 def messages():
     """The message list. Correct: crew only sees public messages, officers see everything."""
     query = "SELECT * FROM miller_messages"
-    if current_user()["role"] != "officer":
+    if g.user["role"] != "officer":
         query += " WHERE internal = 0"
     conn = get_db()
     rows = conn.execute(query + " ORDER BY id").fetchall()

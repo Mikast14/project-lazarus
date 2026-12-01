@@ -15,6 +15,8 @@ if not app.config["SECRET_KEY"]:
     app.config["SECRET_KEY"] = secrets.token_hex(32)
     print("SECRET_KEY not set; using a random key for this run.")
 
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"   # other sites cannot post with our login cookie
+
 init_db()   # creates any missing tables; run seed.py once to fill them
 
 app.register_blueprint(auth.bp)
@@ -30,6 +32,7 @@ def status():
     })
 
 @app.get("/api/users")
+@auth.login_required
 def users():
     conn = get_db()
     result = conn.execute("SELECT id, username, role FROM users").fetchall()
@@ -38,4 +41,6 @@ def users():
     return jsonify([dict(user) for user in result])
 
 if __name__ == "__main__":
-    app.run(debug=True, host="127.0.0.1", port=5001)
+    # Debug mode (auto-reload and the in-browser debugger) only when asked for with FLASK_DEBUG=1.
+    # It must stay off on the VM: the debugger lets a visitor run code on the server.
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", host="127.0.0.1", port=5001)

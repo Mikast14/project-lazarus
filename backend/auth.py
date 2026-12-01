@@ -1,14 +1,10 @@
-"""Logging in with Flask's session cookie. Shared by all three planets.
+"""Logging in, shared by all stations.
 
-POST /api/login   {"username": ..., "password": ...}
-POST /api/logout
-GET  /api/me
-
-Use @login_required on an endpoint that needs a logged-in user; current_user() tells you who it is.
+Put @login_required above an endpoint; inside it, g.user is the logged-in user (id, username, role).
 """
 from functools import wraps
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, g, jsonify, request, session
 from werkzeug.security import check_password_hash
 
 from database import get_db
@@ -16,51 +12,50 @@ from database import get_db
 bp = Blueprint("auth", __name__, url_prefix="/api")
 
 
-def current_user():
-    """The logged-in user as {"id", "username", "role"}, or None."""
-    user_id = session.get("user_id")
-    if user_id is None:
-        return None
-    conn = get_db()
-    row = conn.execute("SELECT id, username, role FROM users WHERE id = ?", (user_id,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def login_required(view):
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if current_user() is None:
-            return jsonify({"error": "login required"}), 401
-        return view(*args, **kwargs)
-    return wrapper
-
-
+# shortcut: no limit on login attempts; add one if this ever runs outside the training VM.
 @bp.post("/login")
 def login():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    username, password = data.get("username"), data.get("password")
+    if not isinstance(username, str) or not isinstance(password, str):
+        return jsonify({"error": "username and password are required"}), 400
+
     conn = get_db()
-    row = conn.execute(
-        "SELECT id, username, role, password_hash FROM users WHERE username = ?",
-        (data.get("username", ""),)).fetchone()
+    user = conn.execute(
+        "SELECT id, username, role, password_hash FROM users WHERE username = ?", (username,)).fetchone()
     conn.close()
-    # Same answer for an unknown user and a wrong password, so the login does not reveal usernames.
-    if row is None or not check_password_hash(row["password_hash"], data.get("password", "")):
-        return jsonify({"error": "invalid username or password"}), 401
-    session.clear()
-    session["user_id"] = row["id"]
-    return jsonify({"id": row["id"], "username": row["username"], "role": row["role"]})
 
+    # One answer for an unknown user and a wrong password, so it does not reveal which names exist.
+    if user is None or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "wrong username or password"}), 401
 
-@bp.post("/logout")
-def logout():
     session.clear()
-    return jsonify({"status": "logged out"})
+    session["user_id"] = user["id"]
+    return jsonify({"id": user["id"], "username": user["username"], "role": user["role"]})
 
 
 @bp.get("/me")
 def me():
+    """The logged-in user, or null. Not a 401: the frontend asks this on every page load."""
     user = current_user()
-    if user is None:
-        return jsonify({"error": "not logged in"}), 401
-    return jsonify(user)
+    return jsonify(dict(user) if user else None)
+
+
+def current_user():
+    conn = get_db()
+    user = conn.execute(
+        "SELECT id, username, role FROM users WHERE id = ?", (session.get("user_id"),)).fetchone()
+    conn.close()
+    return user
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        g.user = current_user()
+        if g.user is None:
+            return jsonify({"error": "log in first"}), 401
+        return view(*args, **kwargs)
+    return wrapped
