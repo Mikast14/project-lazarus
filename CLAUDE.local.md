@@ -55,6 +55,7 @@ Regels uit het plan:
 - `backend/miller.py`, `mann.py`, `edmunds.py` — per planeet de tabellen, endpoints en testdata.
 - `backend/seed.py` — bouwt de database opnieuw op met `rookie` en `commander`.
 - `backend/test_edmunds.py` — tests voor de login en het landingsadvies.
+- `backend/test_miller.py` — tests voor de Miller-berichten en de bewuste fout van KAN-40.
 - `.github/workflows/publish.yml` — publiceert de site bij elke push naar `main`.
 
 ## Draaien
@@ -86,8 +87,10 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - **Elke push naar `main` zet de live site binnen ongeveer een minuut online.** Vraag het dus eerst.
 - `gh-pages` nooit met de hand aanpassen; de workflow overschrijft die branch.
 - Stand op 1 december 2026: Fabio's KAN-38 staat in `main` (pull requests #4 en #5), KAN-46 en
-  de login ook (pull request #6), en KAN-47 en KAN-48 ook (pull request #7). Daarmee is heel
+  de login ook (pull request #6), en KAN-47 en KAN-48 ook (pull request #8). Daarmee is heel
   Edmunds behalve het Verify-veld (KAN-49) in `main`. `anselm` loopt achter en moet `main` binnenhalen.
+  Miller (KAN-40, KAN-41, KAN-42) staat in `main` via pull request #7, gemerged op 1 december.
+  Na het binnenhalen moet iedereen `seed.py` opnieuw draaien: de Miller-tabellen zijn veranderd.
   Controleer dit met `git fetch` voordat je erop vertrouwt.
 
 ## Wat nooit in de repo mag
@@ -142,6 +145,38 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - **De oplossing van de twee Edmunds-fouten** staat in twee privé-documenten (niet in de repo):
   "KAN-46: ontwerp kwetsbaarheid 5" en de volledige walkthrough "Edmunds walkthrough: vlag 3".
   Die walkthrough is het ruwe materiaal voor het bouwdossier (KAN-53).
+- **KAN-40, kwetsbaarheid 1** (Fabio, pull request #7, in `main`). Acht berichten vertellen de
+  laatste uren van Miller. Berichten hebben codes (`MLR-9B07`) in plaats van oplopende nummers.
+  `GET /api/miller/messages` toont crew de interne berichten als CLASSIFIED, zonder code en tekst.
+  Route: relay-bericht `MLR-2C66` noemt `MLR-9B07` → `GET /api/miller/messages/<code>` controleert
+  niet of een bericht intern is (IDOR, A01) → `MLR-9B07` verwijst naar `MLR-0F2B` → daarin staan
+  `/api/miller/archive` en een toegangscode `TIDE-XXXXXX`. Die code is willekeurig per seed, staat
+  in tabel `miller_archive_access` en is bedoeld om in KAN-41 te controleren. `MLR-6E40` wordt
+  nergens genoemd (alleen voor officers zichtbaar). Tests: `backend/test_miller.py`.
+  De route en de oplossing staan in het privé-document "KAN-40: ontwerp kwetsbaarheid 1"
+  (https://claude.ai/artifact/KiQZGvyk7SnMG72ZriMK4z), niet in de repo. KAN-40 staat op Done in Jira.
+- **KAN-41, kwetsbaarheid 2** (Fabio, pull request #7, in `main`; Done in Jira). `GET /api/miller/archive?code=TIDE-XXXXXX` vraagt een inlog en
+  de toegangscode (goed beveiligd). Het archief is versleuteld met XOR en een herhaalde sleutel van
+  4 bytes, willekeurig per seed in `miller_archive_access.cipher_key` (A02). Het antwoord noemt
+  formaat en velden; met `{"st` als bekende tekst reken je de sleutel terug. Inhoud: metingen,
+  transmissie van Mann (met een oude meetdatum als hint naar kwetsbaarheid 3) en vlag 1 uit
+  `FLAG_MILLER` (lokaal `FLAG{local-placeholder-miller}`). Ontwerp: privé-document
+  "KAN-41: ontwerp kwetsbaarheid 2" (https://claude.ai/artifact/KK4JCLfansFxpqoCuG2SS1).
+  Stap-voor-stap route tot vlag 1, voor KAN-51 en KAN-53: privé-document "Miller walkthrough: van
+  inloggen tot vlag 1" (https://claude.ai/artifact/D5WWgjLR2fEBwh5fENQwWK). Fabio heeft de route
+  op 1 december zelf doorlopen met CyberChef.
+- **KAN-42, Miller-scherm aan de API** (Fabio, pull request #7, in `main`; Done in Jira).
+  `frontend/src/backend.ts` heeft nu `apiGet` en `useApi` naast Mika's `api` (die geeft bij elke fout
+  `null`; `apiGet` houdt de status, zodat Miller 403 van offline kan onderscheiden), pad zonder `/api` (herbruikbaar voor Mann en Edmunds; probeert
+  opnieuw tot de automatische inlog klaar is). `Miller.tsx`: berichtenlog uit de API met een veld
+  RETRIEVE BY CODE, nieuw paneel SENSOR ARCHIVE (toegangscode, toont het versleutelde blok met
+  kopieerknop, ontsleutelt niets), golfgrafiek en sensortabel uit `GET /api/miller/telemetry`.
+  Zonder backend (live site) valt de grafiek terug op `MOCK.miller.telemetry`; berichten en archief
+  tonen STATION LINK OFFLINE. `MOCK.miller.messages` en `restricted` zijn weg.
+  Backend: metingen zijn nu 24 samples tot 1200 m (gelijk aan de grafiek); `MLR-6E40` noemt het
+  sensorbereik in plaats van 38 m; `MLR-5D18` en `/api/miller/telemetry` tonen het exportformaat
+  onversleuteld (`{"station": "miller", "exported_at": ...`), de hint voor de bekende tekst. Let op:
+  `jsonify` sorteert sleutels, daarom gebruikt de telemetrie `json.dumps`.
 
 ## Wat nog openstaat
 
@@ -169,6 +204,8 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - De backend zonder debug-modus draaien, dus zonder `FLASK_DEBUG=1`.
 - `database.db` mag niet leesbaar zijn voor de speler.
 - De backend luistert nu alleen op `127.0.0.1`; op de VM moet hij bereikbaar zijn voor de speler.
+- Speler en backend onder verschillende Linux-accounts laten draaien. Anders kan een speler met een
+  shell de flags lezen via `/proc/<pid>/environ` van het Flask-proces.
 
 ### Voor het team
 
@@ -177,7 +214,7 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   Pages niet meer op een gratis account, dus dan gaat de live site offline.
 - **Dit notitiebestand staat in de publieke repo**, terwijl bovenaan staat dat het niet gecommit
   wordt. Beslissen of het erin blijft.
-- De endpoints voor Miller (Fabio, KAN-40 t/m KAN-42) en Mann (Anselm, KAN-43 t/m KAN-45).
+- De endpoints voor Mann (Anselm, KAN-43 t/m KAN-45). Miller (KAN-40 t/m KAN-42) is af en in `main`.
 - De flags, de transmissies tussen de planeten en de complete aanvalsroute (Anselm, KAN-51).
 
 ### Bekende beperkingen
@@ -188,7 +225,7 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - Een bestaand, ondertekend advies kan opnieuw ingestuurd worden. Dat is onschuldig: je kunt er
   geen eigen tekst mee vervalsen en het telt niet als bewijs voor de vlag.
 - Er is geen limiet op het aantal inlogpogingen.
-- De backend is alleen op macOS gedraaid en getest, niet op Windows of Linux.
+- De backend is op macOS en Windows (Fabio's pc, 1 december) gedraaid en getest, nog niet op Linux.
 - Nog niet getest: het wrak in de minigame, de weergave op een telefoon, snelheid op een echt
   4K-scherm.
 
