@@ -3,6 +3,7 @@ from flask import Flask, jsonify
 from database import init_db, get_db
 
 app = Flask(__name__)
+init_db()
 
 @app.get("/api/status")
 def status():
@@ -21,5 +22,4 @@ def users():
     return jsonify([dict(user) for user in result])
 
 if __name__ == "__main__":
-    init_db()
-    app.run(debug=True, host="127.0.0.1", port=5000)
+    app.run(debug=True, host="127.0.0.1", port=5001)
