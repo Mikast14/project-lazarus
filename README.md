@@ -38,8 +38,15 @@ For the live backend status in the HUD, start Flask in a second terminal (Python
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python seed.py   # builds database.db with the test users and station data
 .venv/bin/python app.py
 ```
+
+`seed.py` rebuilds the database from scratch, so everyone gets the same one. The real flags and the
+admin password are not in this repo: put them in `backend/secrets.local.json` (copy
+`secrets.example.json`) or in `LAZARUS_FLAG_MILLER`, `LAZARUS_FLAG_MANN`, `LAZARUS_FLAG_EDMUNDS` and
+`LAZARUS_ADMIN_PASSWORD`. Without them it uses placeholder flags and prints a generated password.
+Each station's endpoints and test data live in `backend/planets/<station>.py`.
 
 It listens on port 5001 (5000 is taken by AirPlay Receiver on macOS); Vite proxies `/api` to it.
 

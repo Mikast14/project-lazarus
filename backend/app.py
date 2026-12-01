@@ -1,9 +1,13 @@
-
 from flask import Flask, jsonify
-from database import init_db, get_db
+
+from database import get_db, init_db
+from planets import PLANETS
 
 app = Flask(__name__)
-init_db()
+init_db()   # creates empty tables if needed; run seed.py once to fill them
+
+for planet in PLANETS:
+    app.register_blueprint(planet.bp)
 
 @app.get("/api/status")
 def status():
@@ -16,7 +20,7 @@ def status():
 @app.get("/api/users")
 def users():
     conn = get_db()
-    result = conn.execute("SELECT * FROM users").fetchall()
+    result = conn.execute("SELECT id, username, role FROM users").fetchall()
     conn.close()
 
     return jsonify([dict(user) for user in result])
