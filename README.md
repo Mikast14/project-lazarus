@@ -38,8 +38,16 @@ For the live backend status in the HUD, start Flask in a second terminal (Python
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python seed.py   # builds database.db with the test users and station data
 .venv/bin/python app.py
 ```
+
+`seed.py` rebuilds the database from scratch, so everyone gets the same one, and prints the two
+test accounts (`rookie`, crew; `commander`, officer, with a new random password each time).
+Each station has its own file (`backend/miller.py`, `mann.py`, `edmunds.py`) with its tables,
+endpoints and test data. The flags are not in this repo: the backend reads them from the
+environment variables `FLAG_MILLER`, `FLAG_MANN` and `FLAG_EDMUNDS`, and the session key from
+`SECRET_KEY`.
 
 It listens on port 5001 (5000 is taken by AirPlay Receiver on macOS); Vite proxies `/api` to it.
 
