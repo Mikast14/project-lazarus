@@ -35,7 +35,7 @@ Regels uit het plan:
 ## Stack
 
 - Frontend: React + TypeScript, Tailwind CSS, Three.js met React Three Fiber, Motion. Gebouwd met Vite.
-- Backend (gepland): Python Flask met SQLite.
+- Backend: Python Flask met SQLite.
 - Navigatie in de frontend gaat via URL-hashes (`#miller`), zonder routing-library.
 
 ## Mappen en bestanden
@@ -47,7 +47,14 @@ Regels uit het plan:
 - `frontend/src/Intro.tsx` — openingsbriefing (ongeveer 15 seconden, één keer per browsersessie).
 - `frontend/src/Surface.tsx` — landingsplaats-weergave per planeet (platte illustraties).
 - `frontend/src/Minigame.tsx`, `sound.ts` — de shooter-minigame en gesynthetiseerd geluid.
-- `backend/app.py` — sinds Fabio's commit `6860e55`: een klein Flask-status-endpoint.
+- `frontend/src/backend.ts` — alle aanroepen naar de backend: status, wie is ingelogd, inloggen.
+- `frontend/src/Login.tsx` — logt de speler automatisch in als `rookie` en toont dat in de HUD.
+- `backend/app.py` — start Flask, sluit de login en de drie planeten aan.
+- `backend/database.py` — de gedeelde tabellen `users` en `progress`, en `get_flag()`.
+- `backend/auth.py` — `POST /api/login`, `GET /api/me` en `@login_required` voor endpoints.
+- `backend/miller.py`, `mann.py`, `edmunds.py` — per planeet de tabellen, endpoints en testdata.
+- `backend/seed.py` — bouwt de database opnieuw op met `rookie` en `commander`.
+- `backend/test_edmunds.py` — tests voor de login en het landingsadvies.
 - `.github/workflows/publish.yml` — publiceert de site bij elke push naar `main`.
 
 ## Draaien
@@ -58,6 +65,17 @@ npm run dev
 ```
 
 Daarna http://localhost:5173 openen. `npm run build` draait `tsc && vite build`.
+
+De backend, in een tweede terminal (macOS; op Windows `.venv\Scripts\python`):
+
+```bash
+cd backend
+.venv/bin/python seed.py                  # database opnieuw opbouwen; toont het wachtwoord van commander
+FLASK_DEBUG=1 .venv/bin/python app.py     # poort 5001; FLASK_DEBUG=1 herlaadt bij wijzigingen
+.venv/bin/python -m unittest              # de tests
+```
+
+Na een wijziging aan een tabel moet iedereen `seed.py` opnieuw draaien.
 Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnstalleerd.
 
 ## Git-afspraken
@@ -67,8 +85,9 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - Teamafspraak: wijzigingen gaan via een Pull Request naar `main`.
 - **Elke push naar `main` zet de live site binnen ongeveer een minuut online.** Vraag het dus eerst.
 - `gh-pages` nooit met de hand aanpassen; de workflow overschrijft die branch.
-- Stand op 30 november 2026: `main` en `fabio` staan op `6860e55`; `mika` en `anselm` staan nog op
-  `303d5b8` en lopen één commit achter. Controleer dit met `git fetch` voordat je erop vertrouwt.
+- Stand op 1 december 2026: Fabio's KAN-38 staat in `main` (pull requests #4 en #5). `mika` loopt
+  voor op `main` met KAN-46 en de login. `anselm` loopt achter en moet `main` binnenhalen.
+  Controleer dit met `git fetch` voordat je erop vertrouwt.
 
 ## Wat nooit in de repo mag
 
@@ -85,13 +104,79 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - 4K-ondersteuning en automatische resolutieverlaging; 60 fps gemeten op een Mac Studio.
 - Automatisch publiceren naar GitHub Pages.
 
+### Gedaan op 1 december 2026
+
+- **Backend op poort 5001** (pull request #3). Poort 5000 is op macOS bezet door AirPlay, waardoor
+  de HUD de backend altijd als offline toonde.
+- **KAN-38, database-schema, testgebruikers en seed-script** (Fabio, pull request #4). Gedeelde
+  tabellen `users` (met wachtwoord-hash en rol `crew` of `officer`) en `progress` (één rij per
+  opgeloste planeet). Elke planeet heeft een eigen bestand met tabellen, testdata en een
+  `/status`-endpoint. Flags komen uit `FLAG_MILLER`, `FLAG_MANN` en `FLAG_EDMUNDS`.
+- **`seed.py` werkt ook op macOS** (pull request #5). De wachtwoord-hash gebruikt nu pbkdf2, omdat
+  de Python van macOS geen scrypt heeft.
+- **Inloggen.** `POST /api/login` zet de gebruiker in de sessie-cookie van Flask, `GET /api/me`
+  zegt wie er is ingelogd, en `@login_required` beschermt een endpoint. De frontend logt de speler
+  automatisch in als `rookie`; er is bewust geen inlogformulier. Als `commander` inloggen kan nog
+  met bijvoorbeeld curl, om te testen.
+- **KAN-46, kwetsbaarheid 5.** `GET` en `POST /api/edmunds/advice`. Een advies heeft een herkomst
+  en een handtekening (HMAC met `ADVICE_KEY`); in de controle zit de bewuste fout. De nieuwe kolom
+  `created_by` legt vast welke gebruiker een advies indiende; dat wordt het bewijs voor vlag 3.
+  Het ontwerp met de oplossing staat in het privé-document "KAN-46: ontwerp kwetsbaarheid 5",
+  niet in deze repo.
+- **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
+  `/api/users` werkt alleen nog als je bent ingelogd.
+- **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
+  Eén test slaagt alleen zolang de bewuste fout erin zit.
+- **Afspraken over het schema** staan in het privé-document "KAN-38: voorstel databaseschema".
+
 ## Wat nog openstaat
 
-- Frontend koppelen aan de backend: stations draaien op placeholder-data en "Verify" meldt
-  altijd dat de verbinding offline is.
-- De zes kwetsbaarheden, drie flags, de transmissies tussen de planeten en de valse aanwijzing.
-- Planeten op slot zetten in missievolgorde; nu zijn ze alle drie open.
-- Testen van het hele aanvalspad en draaien binnen de TryHackMe-VM.
+### Direct
+
+- Pull request van `mika` naar `main` voor KAN-46, de login en de twee beveiligingsfixes.
+- In de browser controleren dat rechtsonder op het navigatiescherm "CREW · ROOKIE · CREW" staat.
+  Dat is alleen via de API getest, niet bekeken.
+- Fabio en Anselm: `main` binnenhalen, `seed.py` opnieuw draaien, en de backend voortaan starten
+  met `FLASK_DEBUG=1` als ze automatisch herladen willen.
+- Jira bijwerken: KAN-38 is klaar, KAN-46 is gebouwd.
+
+### Mijn tickets
+
+- **KAN-47**: endpoint om een landingsadvies te wijzigen, zonder controle op de rol. De login en
+  de tabel zijn er al, dus dit is klein.
+- **KAN-48**: het Edmunds-scherm aan de API koppelen en vlag 3 vrijgeven na beide kwetsbaarheden.
+  Het scherm toont nu nog placeholder-data en de vaste tekst "CLEARANCE: CREW". Een hint in de
+  stationstekst over oude simulatieadviezen ontbreekt ook nog.
+- **KAN-49**: het Verify-veld via de backend laten controleren, de teller 0/3 echt maken, planeten
+  op slot zetten in de volgorde Miller, Mann, Edmunds, en het eindscherm na drie vlaggen.
+- **KAN-50**: TCP/IP-vragen. Hangt nergens van af.
+- **KAN-53**: walkthrough en bouwdossier. Wacht op KAN-51 en KAN-52.
+
+### Voor Fabio, bij het bouwen van de VM (KAN-52)
+
+- `FLAG_MILLER`, `FLAG_MANN`, `FLAG_EDMUNDS`, `SECRET_KEY` en `ADVICE_KEY` zetten in een bestand
+  buiten de repo dat alleen het backend-account mag lezen.
+- De flags in de TryHackMe-room moeten exact gelijk zijn aan de waarden op de VM.
+- De backend zonder debug-modus draaien, dus zonder `FLASK_DEBUG=1`.
+- `database.db` mag niet leesbaar zijn voor de speler.
+- De backend luistert nu alleen op `127.0.0.1`; op de VM moet hij bereikbaar zijn voor de speler.
+
+### Voor het team
+
+- **De repo is publiek, dus de kwetsbaarheden zijn voor iedereen te lezen.** Kiezen: accepteren,
+  de backend naar een privé-repo verplaatsen, of de hele repo privé maken. Bij privé werkt GitHub
+  Pages niet meer op een gratis account, dus dan gaat de live site offline.
+- **Dit notitiebestand staat in de publieke repo**, terwijl bovenaan staat dat het niet gecommit
+  wordt. Beslissen of het erin blijft.
+- De endpoints voor Miller (Fabio, KAN-40 t/m KAN-42) en Mann (Anselm, KAN-43 t/m KAN-45).
+- De flags, de transmissies tussen de planeten en de complete aanvalsroute (Anselm, KAN-51).
+
+### Bekende beperkingen
+
+- Een bestaand, ondertekend advies kan opnieuw ingestuurd worden. Dat is onschuldig: je kunt er
+  geen eigen tekst mee vervalsen en het telt niet als bewijs voor de vlag.
+- Er is geen limiet op het aantal inlogpogingen.
+- De backend is alleen op macOS gedraaid en getest, niet op Windows of Linux.
 - Nog niet getest: het wrak in de minigame, de weergave op een telefoon, snelheid op een echt
   4K-scherm.
 
@@ -109,21 +194,21 @@ Ieder heeft één hele planeet, van backend tot frontend:
 
 ### Mijn tickets
 
-| Ticket | Titel | Status op 30-11 | Wacht op |
+| Ticket | Titel | Status op 1-12 | Wacht op |
 |---|---|---|---|
 | KAN-36 | Basis · GitHub-workflow instellen | Gereed | |
 | KAN-37 | Basis · Frontend toont de backend-status | Gereed | |
-| KAN-46 | Edmunds · Kwetsbaarheid 5: herkomst en integriteit van landingsadvies niet gecontroleerd (A08) | Nog doen | KAN-38 |
+| KAN-46 | Edmunds · Kwetsbaarheid 5: herkomst en integriteit van landingsadvies niet gecontroleerd (A08) | Gebouwd op `mika`, nog niet in `main` | |
 | KAN-47 | Edmunds · Kwetsbaarheid 6: te ruime rechten om landingsadvies te wijzigen (A01) | Nog doen | |
 | KAN-48 | Edmunds · Stationsscherm koppelen aan de API (vlag 3) | Nog doen | KAN-46, KAN-47 |
-| KAN-49 | Oplevering · Missievoortgang en planeten op slot | Nog doen | KAN-38 |
+| KAN-49 | Oplevering · Missievoortgang en planeten op slot | Nog doen | |
 | KAN-50 | Oplevering · TCP/IP-vragen | Nog doen | |
 | KAN-53 | Oplevering · Walkthrough en bouwdossier | Nog doen | KAN-51, KAN-52 |
 
 Wat ze vragen:
 - **KAN-46**: endpoint dat landingsadviezen controleert, met een bewuste fout in de controle op
-  herkomst en integriteit; alleen fictieve testgegevens. Anselm was hieraan begonnen voordat het
-  naar mij ging; vraag hem om een overdracht.
+  herkomst en integriteit; alleen fictieve testgegevens. Anselm was er nog niet aan
+  begonnen, dus er is geen overdracht nodig.
 - **KAN-47**: endpoint om testlandingsadviezen te wijzigen, met bewust te weinig autorisatie, zodat
   een gewone testgebruiker kan wijzigen.
 - **KAN-48**: landingsdashboard aan de API koppelen, atmosferische gegevens en adviezen tonen,
@@ -136,7 +221,7 @@ Wat ze vragen:
 
 ### Tickets van de anderen die mij raken
 
-- **KAN-38** (Fabio): database-schema, testgebruikers en seed-script. Blokkeert KAN-46 en KAN-49.
+- **KAN-38** (Fabio): database-schema, testgebruikers en seed-script. Klaar en in `main` sinds 1-12.
   Vraagt ook een eigen bestand per planeet voor endpoints en testdata.
 - **KAN-51** (Anselm): complete aanvalsroute testen. Wacht op mijn KAN-48 en KAN-49.
 - **KAN-52** (Fabio): TryHackMe-room. Komt na KAN-51 en vóór mijn KAN-53.

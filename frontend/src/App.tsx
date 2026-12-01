@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { useBackendStatus } from './backend'
 import { FLIGHT_S, PLANETS, PROGRESS, type PlanetId } from './data'
 import { Intro } from './Intro'
+import { Login } from './Login'
 import { Minigame } from './Minigame'
 import { Scene } from './Scene'
 import { fadeMusic, setMood, setSound, sfx } from './sound'
@@ -233,6 +234,7 @@ export default function App() {
               </div>
 
               <div className="pointer-events-auto w-80 border border-white/10 bg-black/40 p-3">
+                <Login link={link} />
                 <p className="flex justify-between text-[10px] tracking-[.3em] text-white/50">
                   <span>TRANSMISSIONS</span><span className="text-amber-200">{PROGRESS.recovered.length} / {PLANETS.length}</span>
                 </p>
