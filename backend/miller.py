@@ -1,13 +1,7 @@
 """Miller, the ocean station (Fabio). Vulnerabilities 1 and 2, flag 1.
 
 Endpoints for KAN-40, KAN-41 and KAN-42 go here. All data below is fictional test data.
-
-Vulnerability 1 (KAN-40), the route a player takes:
-  1. GET /api/miller/messages: crew sees the public messages in full, and the internal ones as
-     CLASSIFIED entries without code or text.
-  2. A public relay notice mentions the code of an internal message (MLR-9B07).
-  3. GET /api/miller/messages/MLR-9B07 returns it anyway: the detail endpoint never checks
-     'internal'. That message points to MLR-0F2B, which holds the archive access code for KAN-41.
+The design of the vulnerabilities is in the private document "KAN-40: ontwerp kwetsbaarheid 1".
 """
 import secrets
 
@@ -80,13 +74,7 @@ def messages():
 @bp.get("/messages/<code>")
 @login_required
 def message(code):
-    """VULNERABILITY 1 (OWASP A01, Broken Access Control / IDOR), deliberate. Do not fix it.
-
-    Checks that someone is logged in, but not whether they may read this message: the
-    'internal' check that /messages does is missing here. Anyone who learns a code reads it.
-    Fix (for the build report): return 404 when the message is internal and the user is no officer,
-    the same answer as for a code that does not exist, so the endpoint does not confirm codes either.
-    """
+    # Deliberate flaw (KAN-40, vulnerability 1). Do not fix it: this is the challenge.
     conn = get_db()
     row = conn.execute("SELECT * FROM miller_messages WHERE code = ?", (code.upper(),)).fetchone()
     conn.close()
@@ -145,7 +133,7 @@ def seed(conn):
     conn.execute("INSERT INTO miller_archive_access (code) VALUES (?)", (archive_code,))
     conn.executemany(
         "INSERT INTO miller_messages (code, sender, body, internal, sent_at) VALUES (?, ?, ?, ?, ?)",
-        [(code, sender, body.format(archive_code=archive_code), internal, sent_at)
+        [(code, sender, body.replace("{archive_code}", archive_code), internal, sent_at)
          for code, sender, body, internal, sent_at in MESSAGES])
     conn.executemany(
         "INSERT INTO miller_sensor_readings (sensor, value, recorded_at) VALUES (?, ?, ?)", READINGS)
