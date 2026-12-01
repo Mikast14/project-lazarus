@@ -91,6 +91,16 @@ class MillerMessagesTest(unittest.TestCase):
         self.assertNotIn("FLAG", response.get_data(as_text=True))
         self.assertNotIn("FLAG", base64.b64decode(response.get_json()["data"]).decode("latin-1"))
 
+    def test_telemetry_shows_the_export_format_unencrypted(self):
+        self.assertEqual(self.client.get("/api/miller/telemetry").status_code, 401)
+        self.login("rookie")
+        telemetry = self.client.get("/api/miller/telemetry").get_data(as_text=True)
+        self.assertTrue(telemetry.startswith('{"station": "miller", "exported_at": '))
+        self.assertEqual(len(json.loads(telemetry)["readings"]), 24)
+        self.assertNotIn("FLAG", telemetry)
+        sample = self.client.get("/api/miller/messages/MLR-5D18").get_json()["body"]
+        self.assertIn('{"station": "miller", "exported_at": ', sample)
+
     def test_deliberate_flaw_known_plaintext_recovers_the_flag(self):
         # Vulnerability 2 (KAN-41). If this fails, someone fixed the challenge.
         self.login("rookie")

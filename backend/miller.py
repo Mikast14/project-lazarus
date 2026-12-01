@@ -8,7 +8,7 @@ import base64
 import json
 import secrets
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 
 from auth import login_required
 from database import get_db, get_flag
@@ -34,12 +34,12 @@ CREATE TABLE IF NOT EXISTS miller_archive_access (
     cipher_key TEXT NOT NULL   -- hex
 );
 
--- Vulnerability 2: stored sensor data that is not protected well enough.
+-- The wave array's samples, one row per sample. Public as telemetry, and part of the archive.
 CREATE TABLE IF NOT EXISTS miller_sensor_readings (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    sensor      TEXT NOT NULL,
-    value       REAL NOT NULL,
-    recorded_at TEXT NOT NULL
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    time            TEXT NOT NULL,   -- since touchdown, T+HH:MM
+    wave_height_m   REAL NOT NULL,
+    hull_stress_pct REAL NOT NULL
 );
 """
 
@@ -91,27 +91,44 @@ def _xor(data, key):
     return bytes(b ^ key[i % len(key)] for i, b in enumerate(data))
 
 
+def _readings(conn):
+    rows = conn.execute(
+        "SELECT time, wave_height_m, hull_stress_pct FROM miller_sensor_readings ORDER BY id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def _export(readings, exported_at, **extra):
+    """A station export. Telemetry and archive share this format, fields in this order."""
+    return {"station": "miller", "exported_at": exported_at, "readings": readings, **extra}
+
+
+@bp.get("/telemetry")
+@login_required
+def telemetry():
+    """The wave array's public telemetry feed, unencrypted."""
+    conn = get_db()
+    content = _export(_readings(conn), "2067-03-02T07:44:00Z")
+    conn.close()
+    # json.dumps, not jsonify: jsonify sorts the keys, and the field order is part of the format.
+    return Response(json.dumps(content), mimetype="application/json")
+
+
 @bp.get("/archive")
 @login_required
 def archive():
     """The raw sensor archive, behind the access code from the message log."""
     conn = get_db()
     access = conn.execute("SELECT code, cipher_key FROM miller_archive_access").fetchone()
-    readings = conn.execute(
-        "SELECT sensor, value, recorded_at FROM miller_sensor_readings ORDER BY recorded_at").fetchall()
+    readings = _readings(conn)
     conn.close()
 
     given = request.args.get("code", "").strip().upper()
     if access is None or not secrets.compare_digest(given, access["code"]):
         return jsonify({"error": "access code rejected"}), 403
 
-    content = {
-        "station": "miller",
-        "exported_at": "2067-03-02T07:46:00Z",
-        "readings": [dict(r) for r in readings],
-        "transmissions": TRANSMISSIONS,
-        "flag": get_flag("miller") or "FLAG{local-placeholder-miller}",
-    }
+    content = _export(readings, "2067-03-02T07:46:00Z",
+                      transmissions=TRANSMISSIONS,
+                      flag=get_flag("miller") or "FLAG{local-placeholder-miller}")
     # Deliberate flaw (KAN-41, vulnerability 2). Do not fix it: this is the challenge.
     sealed = _xor(json.dumps(content).encode(), bytes.fromhex(access["cipher_key"]))
     return jsonify({
@@ -137,7 +154,8 @@ MESSAGES = [
      "Logging it anyway.",
      1, "2067-03-02T06:52:00Z"),
     ("MLR-5D18", "miller-beacon",
-     "Routine signal check. All systems nominal.",
+     "Routine signal check. All systems nominal. Public telemetry export follows: "
+     '{"station": "miller", "exported_at": "2067-03-02T07:05:00Z", "readings": [...]}',
      0, "2067-03-02T07:05:00Z"),
     ("MLR-9B07", "miller-ops",
      "The noise from MLR-3F91 is not noise. It is a wave, and the height estimate keeps climbing. "
@@ -149,7 +167,7 @@ MESSAGES = [
      "for officer pickup.",
      0, "2067-03-02T07:32:00Z"),
     ("MLR-6E40", "miller-ops",
-     "Wave confirmed at 38 metres. Everyone to the upper deck. If you read this from orbit: "
+     "Wave height past the 1000 metre sensor range. Hull breached. If you read this from orbit: "
      "do not land.",
      1, "2067-03-02T07:44:00Z"),
     ("MLR-0F2B", "miller-ops",
@@ -161,13 +179,12 @@ MESSAGES = [
      0, "2067-03-02T08:10:00Z"),
 ]
 
+# 24 wave-array samples, 3 minutes apart from touchdown (06:35): flat water, then the wave.
 READINGS = [
-    # (sensor, value, recorded_at)
-    ("wave_height_m", 0.4, "2067-03-02T06:00:00Z"),
-    ("wave_height_m", 1.1, "2067-03-02T07:00:00Z"),
-    ("wave_height_m", 38.0, "2067-03-02T07:40:00Z"),
-    ("water_depth_m", 0.5, "2067-03-02T06:00:00Z"),
-    ("time_dilation_x", 61320.0, "2067-03-02T06:00:00Z"),
+    (f"T+{3 * i // 60:02d}:{3 * i % 60:02d}",
+     round(0.4 + (i / 23) ** 6 * 1200, 1),
+     round(min(100, 2 + (i / 23) ** 5 * 140), 1))
+    for i in range(24)
 ]
 
 # Kept in the archive: the transmission that sends the crew on to Mann.
@@ -189,4 +206,5 @@ def seed(conn):
         [(code, sender, body.replace("{archive_code}", archive_code), internal, sent_at)
          for code, sender, body, internal, sent_at in MESSAGES])
     conn.executemany(
-        "INSERT INTO miller_sensor_readings (sensor, value, recorded_at) VALUES (?, ?, ?)", READINGS)
+        "INSERT INTO miller_sensor_readings (time, wave_height_m, hull_stress_pct) VALUES (?, ?, ?)",
+        READINGS)
