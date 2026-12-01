@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, jsonify, request
 
 from auth import login_required
-from database import get_db
+from database import get_db, get_flag
 
 bp = Blueprint("edmunds", __name__, url_prefix="/api/edmunds")
 
@@ -86,11 +86,53 @@ def submit_advice():
     advice_id = conn.execute(
         "INSERT INTO edmunds_landing_advice (site, advice, source, signature, created_by, updated_at)"
         " VALUES (?, ?, ?, ?, ?, ?)",
-        (*fields, signature, g.user["id"], datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        (*fields, signature, g.user["id"], now())
     ).lastrowid
     conn.commit()
     conn.close()
     return jsonify({"id": advice_id, "status": "accepted"}), 201
+
+
+@bp.put("/advice/<int:advice_id>")
+@login_required
+def change_advice(advice_id):
+    # Deliberate flaw (KAN-47, vulnerability 6): only officers should get past this point, but the
+    # role is never checked. Do not fix it: this is the challenge.
+    data = request.get_json(silent=True)
+    text = data.get("advice") if isinstance(data, dict) else None
+    if not (isinstance(text, str) and 0 < len(text) <= 500):
+        return jsonify({"error": "advice is required (text, at most 500 characters)"}), 400
+
+    conn = get_db()
+    changed = conn.execute(
+        "UPDATE edmunds_landing_advice SET advice = ?, updated_by = ?, updated_at = ? WHERE id = ?",
+        (text, g.user["id"], now(), advice_id)).rowcount
+    conn.commit()
+    conn.close()
+    if not changed:
+        return jsonify({"error": "no such advice"}), 404
+    return jsonify({"id": advice_id, "status": "changed"})
+
+
+@bp.get("/transmission")
+@login_required
+def transmission():
+    """How many of the two faults the crew has demonstrated, and flag 3 once it is both."""
+    conn = get_db()
+    crew = "(SELECT id FROM users WHERE role = 'crew')"
+    forged = conn.execute(   # vulnerability 5: crew got unsigned advice accepted
+        "SELECT EXISTS (SELECT 1 FROM edmunds_landing_advice"
+        f" WHERE created_by IN {crew} AND source LIKE 'simulation%')").fetchone()[0]
+    changed = conn.execute(  # vulnerability 6: crew changed advice that was already on file
+        "SELECT EXISTS (SELECT 1 FROM edmunds_landing_advice"
+        f" WHERE created_by IS NULL AND updated_by IN {crew})").fetchone()[0]
+    conn.close()
+    faults = forged + changed
+    return jsonify({"faults": faults, "flag": get_flag("edmunds") if faults == 2 else None})
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 ADVICE = [

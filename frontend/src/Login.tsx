@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react'
-import { signIn, whoAmI, type LinkState, type User } from './backend'
-
-// The player's account. Its password is public: seed.py prints it and the TryHackMe room lists it.
-const PLAYER = 'rookie'
+import { ensureUser, type LinkState, type User } from './backend'
 
 /** Signs the player in as the crew account as soon as the backend is up, and shows who is signed in. */
 export function Login({ link }: { link: LinkState }) {
@@ -12,11 +9,7 @@ export function Login({ link }: { link: LinkState }) {
   useEffect(() => {
     if (!online) { setUser(undefined); return }
     let alive = true
-    // Keep an existing session (also after a refresh); only sign in when there is none.
-    whoAmI().then(async current => {
-      const result = current ?? await signIn(PLAYER, PLAYER)
-      if (alive) setUser(typeof result === 'string' ? null : result)
-    })
+    ensureUser().then(u => { if (alive) setUser(u) })
     return () => { alive = false }
   }, [online])
 

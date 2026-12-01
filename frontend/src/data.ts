@@ -113,6 +113,5 @@ export const MOCK = {
       { at: 'AUTO', source: 'GROUND BEACON', text: 'Rockslide detected. Hab pod partly buried. Cryo-bed power lost.' },
       { at: 'AUTO', source: 'GROUND BEACON', text: 'No life signs at camp. Beacon running on reserve power.' },
     ],
-    recommendation: { site_id: 'EDM-C', source: 'relay-unknown-7', checksum: '9f2c41d07ab3…e61b', updated: '2069-02-11', integrity: 'VALID', origin: 'UNTRUSTED' },
   },
 }
