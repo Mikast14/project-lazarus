@@ -38,7 +38,7 @@ export function Miller() {
   }, [])
   const left = PERIOD - ((768 + tick) % PERIOD) // seconds until the next projected crest
 
-  const telemetry = useApi<Telemetry>('/api/miller/telemetry')
+  const telemetry = useApi<Telemetry>('/miller/telemetry')
   const readings = telemetry?.ok ? telemetry.data.readings : OFFLINE_READINGS
   const max = Math.max(...readings.map(r => r.wave_height_m))
   const x = (i: number) => 22 + (i / (readings.length - 1)) * 216
@@ -116,7 +116,7 @@ export function Miller() {
 
 /** The station's message log, plus a lookup by message code. */
 function CommunicationLog() {
-  const log = useApi<Message[]>('/api/miller/messages')
+  const log = useApi<Message[]>('/miller/messages')
   const [open, setOpen] = useState<number>()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -127,7 +127,7 @@ function CommunicationLog() {
     e.preventDefault()
     if (!code.trim()) return
     setBusy(true)
-    setFound(await apiGet<Message>(`/api/miller/messages/${encodeURIComponent(code.trim())}`))
+    setFound(await apiGet<Message>(`/miller/messages/${encodeURIComponent(code.trim())}`))
     setBusy(false)
   }
 
@@ -182,7 +182,7 @@ function SensorArchive() {
     if (!code.trim()) return
     setBusy(true)
     setCopied(false)
-    setResult(await apiGet<Archive>(`/api/miller/archive?code=${encodeURIComponent(code.trim())}`))
+    setResult(await apiGet<Archive>(`/miller/archive?code=${encodeURIComponent(code.trim())}`))
     setBusy(false)
   }
 

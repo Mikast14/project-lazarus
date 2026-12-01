@@ -49,13 +49,35 @@ export async function signIn(username: string, password: string): Promise<User |
   }
 }
 
+// The player's account. Its password is public: seed.py prints it and the TryHackMe room lists it.
+const PLAYER = 'rookie'
+
+/** The signed-in user. Keeps an existing session (also after a refresh), otherwise signs in as the player. */
+export async function ensureUser(): Promise<User | null> {
+  const result = (await whoAmI()) ?? (await signIn(PLAYER, PLAYER))
+  return typeof result === 'string' ? null : result
+}
+
+/** JSON from the backend, or null when the request fails. With a body it is sent as JSON using `method`. */
+export async function api(path: string, body?: unknown, method = 'POST'): Promise<unknown> {
+  try {
+    const res = await fetch('/api' + path, {
+      signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store',
+      ...(body !== undefined && { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
+  }
+}
+
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number | 'offline'; error: string }
 
-// GETs a JSON endpoint; the browser sends the login cookie along. A backend error keeps its status and
-// message (403 'access code rejected'); no JSON answer at all counts as offline, as in check() above.
+// Like api() above for a GET, but a backend error keeps its status and message (403 'access code
+// rejected'), so a screen can tell a refusal from a lost link; no JSON answer at all counts as offline.
 export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
   try {
-    const res = await fetch(path, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
+    const res = await fetch('/api' + path, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
     const body: unknown = await res.json()
     if (res.ok) return { ok: true, data: body as T }
     const error = (body as { error?: unknown } | null)?.error

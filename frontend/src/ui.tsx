@@ -85,10 +85,14 @@ function Voice({ lines }: { lines: string[] }) {
   )
 }
 
-export function Station({ id, readouts, children }: { id: PlanetId; readouts: [label: string, value: string][]; children: ReactNode }) {
+/** `archive` and `clearance` come from the backend once a station is wired to it; without them the placeholders show. */
+export function Station({ id, readouts, children, archive, clearance = PROGRESS.role }: {
+  id: PlanetId; readouts: [label: string, value: string][]; children: ReactNode
+  archive?: { text: string | null; note: string }; clearance?: string
+}) {
   const index = PLANETS.findIndex(x => x.id === id)
   const p = PLANETS[index]
-  const transmission = PROGRESS.transmissions.find(t => t.planet === id)
+  const transmission = archive ? archive.text : PROGRESS.transmissions.find(t => t.planet === id)?.text
   const [site, setSite] = useState(false)   // false = station data, true = the landing-site camera
   const tab = (on: boolean) => `cursor-pointer border px-3 py-2 text-[10px] tracking-[.3em] ${on ? 'border-(--accent) bg-(--accent)/15 text-(--accent)' : 'border-white/20 bg-black/40 hover:border-(--accent) hover:text-(--accent)'}`
   return (
@@ -137,13 +141,15 @@ export function Station({ id, readouts, children }: { id: PlanetId; readouts: [l
           <div className="reveal grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {children}
             <Panel title="ARCHIVED TRANSMISSION" tag={transmission ? 'RECOVERED' : 'MISSING'}>
-              {transmission?.text ?? <span className="text-white/40">No verified transmission recovered from this station.</span>}
+              {transmission
+                ? <span className="break-all text-(--accent)">{transmission}</span>
+                : <span className="text-white/40">{archive?.note ?? 'No verified transmission recovered from this station.'}</span>}
             </Panel>
           </div>
           </>
         )}
         <p className="mt-6 flex flex-wrap justify-between gap-2 text-[9px] tracking-[.3em] text-white/30">
-          <span>REMOTE LINK · READ ONLY</span><span>CLEARANCE: {PROGRESS.role.toUpperCase()}</span><span>LAZARUS MISSION ARCHIVE</span>
+          <span>REMOTE LINK · READ ONLY</span><span>CLEARANCE: {clearance.toUpperCase()}</span><span>LAZARUS MISSION ARCHIVE</span>
         </p>
       </div>
     </main>

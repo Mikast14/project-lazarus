@@ -85,8 +85,9 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - Teamafspraak: wijzigingen gaan via een Pull Request naar `main`.
 - **Elke push naar `main` zet de live site binnen ongeveer een minuut online.** Vraag het dus eerst.
 - `gh-pages` nooit met de hand aanpassen; de workflow overschrijft die branch.
-- Stand op 1 december 2026: Fabio's KAN-38 staat in `main` (pull requests #4 en #5). `mika` loopt
-  voor op `main` met KAN-46 en de login. `anselm` loopt achter en moet `main` binnenhalen.
+- Stand op 1 december 2026: Fabio's KAN-38 staat in `main` (pull requests #4 en #5), KAN-46 en
+  de login ook (pull request #6), en KAN-47 en KAN-48 ook (pull request #7). Daarmee is heel
+  Edmunds behalve het Verify-veld (KAN-49) in `main`. `anselm` loopt achter en moet `main` binnenhalen.
   Controleer dit met `git fetch` voordat je erop vertrouwt.
 
 ## Wat nooit in de repo mag
@@ -123,30 +124,38 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   `created_by` legt vast welke gebruiker een advies indiende; dat wordt het bewijs voor vlag 3.
   Het ontwerp met de oplossing staat in het privé-document "KAN-46: ontwerp kwetsbaarheid 5",
   niet in deze repo.
+- **KAN-47, kwetsbaarheid 6.** `PUT /api/edmunds/advice/<id>` wijzigt de tekst van een advies en
+  legt in `updated_by` vast wie dat deed. Het endpoint controleert wel de login, maar bewust niet
+  de rol. Een advies uit de testdata dat door een `crew`-gebruiker is gewijzigd, wordt het tweede
+  bewijs voor vlag 3.
+- **KAN-48, het Edmunds-scherm aan de API.** Het scherm toont de landingsadviezen uit de backend
+  en ververst ze elke tien seconden. Officieren krijgen een formulier om een advies te wijzigen;
+  voor `crew` is dat verborgen. `GET /api/edmunds/transmission` telt hoeveel van de twee fouten
+  een `crew`-gebruiker heeft aangetoond en geeft vlag 3 pas terug bij twee. De vlag komt uit
+  `FLAG_EDMUNDS` en staat dus nooit in de frontend. De atmosfeer, de landingsplaatsen en het
+  kamplogboek zijn nog vaste gegevens in de frontend.
 - **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
   `/api/users` werkt alleen nog als je bent ingelogd.
 - **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
   Eén test slaagt alleen zolang de bewuste fout erin zit.
 - **Afspraken over het schema** staan in het privé-document "KAN-38: voorstel databaseschema".
+- **De oplossing van de twee Edmunds-fouten** staat in twee privé-documenten (niet in de repo):
+  "KAN-46: ontwerp kwetsbaarheid 5" en de volledige walkthrough "Edmunds walkthrough: vlag 3".
+  Die walkthrough is het ruwe materiaal voor het bouwdossier (KAN-53).
 
 ## Wat nog openstaat
 
 ### Direct
 
-- Pull request van `mika` naar `main` voor KAN-46, de login en de twee beveiligingsfixes.
-- In de browser controleren dat rechtsonder op het navigatiescherm "CREW · ROOKIE · CREW" staat.
-  Dat is alleen via de API getest, niet bekeken.
+- In de browser controleren: rechtsonder op het navigatiescherm hoort "CREW · ROOKIE · CREW" te
+  staan, en het Edmunds-scherm hoort de adviezen uit de backend te tonen. Beide zijn alleen via
+  de API getest, niet bekeken.
 - Fabio en Anselm: `main` binnenhalen, `seed.py` opnieuw draaien, en de backend voortaan starten
   met `FLASK_DEBUG=1` als ze automatisch herladen willen.
 - Jira bijwerken: KAN-38 is klaar, KAN-46 is gebouwd.
 
 ### Mijn tickets
 
-- **KAN-47**: endpoint om een landingsadvies te wijzigen, zonder controle op de rol. De login en
-  de tabel zijn er al, dus dit is klein.
-- **KAN-48**: het Edmunds-scherm aan de API koppelen en vlag 3 vrijgeven na beide kwetsbaarheden.
-  Het scherm toont nu nog placeholder-data en de vaste tekst "CLEARANCE: CREW". Een hint in de
-  stationstekst over oude simulatieadviezen ontbreekt ook nog.
 - **KAN-49**: het Verify-veld via de backend laten controleren, de teller 0/3 echt maken, planeten
   op slot zetten in de volgorde Miller, Mann, Edmunds, en het eindscherm na drie vlaggen.
 - **KAN-50**: TCP/IP-vragen. Hangt nergens van af.
@@ -173,6 +182,9 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 
 ### Bekende beperkingen
 
+- De speler moet zelf ontdekken dat hij een advies kan insturen met `POST /api/edmunds/advice`;
+  daar is geen knop voor. Het adres voor wijzigen staat wel in de code van de pagina.
+
 - Een bestaand, ondertekend advies kan opnieuw ingestuurd worden. Dat is onschuldig: je kunt er
   geen eigen tekst mee vervalsen en het telt niet als bewijs voor de vlag.
 - Er is geen limiet op het aantal inlogpogingen.
@@ -198,9 +210,9 @@ Ieder heeft één hele planeet, van backend tot frontend:
 |---|---|---|---|
 | KAN-36 | Basis · GitHub-workflow instellen | Gereed | |
 | KAN-37 | Basis · Frontend toont de backend-status | Gereed | |
-| KAN-46 | Edmunds · Kwetsbaarheid 5: herkomst en integriteit van landingsadvies niet gecontroleerd (A08) | Gebouwd op `mika`, nog niet in `main` | |
-| KAN-47 | Edmunds · Kwetsbaarheid 6: te ruime rechten om landingsadvies te wijzigen (A01) | Nog doen | |
-| KAN-48 | Edmunds · Stationsscherm koppelen aan de API (vlag 3) | Nog doen | KAN-46, KAN-47 |
+| KAN-46 | Edmunds · Kwetsbaarheid 5: herkomst en integriteit van landingsadvies niet gecontroleerd (A08) | Gebouwd, in `main` | |
+| KAN-47 | Edmunds · Kwetsbaarheid 6: te ruime rechten om landingsadvies te wijzigen (A01) | Gereed, in `main` | |
+| KAN-48 | Edmunds · Stationsscherm koppelen aan de API (vlag 3) | Gereed, in `main` | |
 | KAN-49 | Oplevering · Missievoortgang en planeten op slot | Nog doen | |
 | KAN-50 | Oplevering · TCP/IP-vragen | Nog doen | |
 | KAN-53 | Oplevering · Walkthrough en bouwdossier | Nog doen | KAN-51, KAN-52 |
