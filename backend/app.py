@@ -3,6 +3,7 @@ import secrets
 
 from flask import Flask, jsonify
 
+import auth
 from database import get_db, init_db, planets
 
 app = Flask(__name__)
@@ -16,6 +17,7 @@ if not app.config["SECRET_KEY"]:
 
 init_db()   # creates any missing tables; run seed.py once to fill them
 
+app.register_blueprint(auth.bp)
 for planet in planets():
     app.register_blueprint(planet.bp)
 
