@@ -1,10 +1,14 @@
-"""Tests for the Miller emergency messages (KAN-40). Run from backend/: python -m unittest
+"""Tests for the Miller messages and archive (KAN-40, KAN-41). Run from backend/: python -m unittest
 
 Uses a temporary database, never database.db.
 """
+import base64
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from werkzeug.security import generate_password_hash
 
@@ -73,6 +77,30 @@ class MillerMessagesTest(unittest.TestCase):
         self.assertIn("MLR-0F2B", leaked["body"])
         archive = self.client.get("/api/miller/messages/mlr-0f2b").get_json()   # lower case works too
         self.assertIn(self.archive_code, archive["body"])
+
+    def test_archive_needs_login_and_the_access_code(self):
+        self.assertEqual(self.client.get(f"/api/miller/archive?code={self.archive_code}").status_code, 401)
+        self.login("rookie")
+        self.assertEqual(self.client.get("/api/miller/archive").status_code, 403)
+        self.assertEqual(self.client.get("/api/miller/archive?code=TIDE-000000").status_code, 403)
+        self.assertEqual(self.client.get(f"/api/miller/archive?code={self.archive_code}").status_code, 200)
+
+    def test_archive_is_not_readable_as_is(self):
+        self.login("rookie")
+        response = self.client.get(f"/api/miller/archive?code={self.archive_code}")
+        self.assertNotIn("FLAG", response.get_data(as_text=True))
+        self.assertNotIn("FLAG", base64.b64decode(response.get_json()["data"]).decode("latin-1"))
+
+    def test_deliberate_flaw_known_plaintext_recovers_the_flag(self):
+        # Vulnerability 2 (KAN-41). If this fails, someone fixed the challenge.
+        self.login("rookie")
+        with mock.patch.dict(os.environ, {"FLAG_MILLER": "FLAG{test-miller}"}):
+            sealed = base64.b64decode(
+                self.client.get(f"/api/miller/archive?code={self.archive_code}").get_json()["data"])
+        key = bytes(c ^ p for c, p in zip(sealed, b'{"st'))
+        content = json.loads(bytes(b ^ key[i % 4] for i, b in enumerate(sealed)))
+        self.assertEqual(content["flag"], "FLAG{test-miller}")
+        self.assertEqual(content["transmissions"][0]["from"], "mann-station")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,17 @@
 """Miller, the ocean station (Fabio). Vulnerabilities 1 and 2, flag 1.
 
 Endpoints for KAN-40, KAN-41 and KAN-42 go here. All data below is fictional test data.
-The design of the vulnerabilities is in the private document "KAN-40: ontwerp kwetsbaarheid 1".
+The design of the vulnerabilities is in the private documents "KAN-40: ontwerp kwetsbaarheid 1"
+and "KAN-41: ontwerp kwetsbaarheid 2".
 """
+import base64
+import json
 import secrets
 
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request
 
 from auth import login_required
-from database import get_db
+from database import get_db, get_flag
 
 bp = Blueprint("miller", __name__, url_prefix="/api/miller")
 
@@ -24,10 +27,11 @@ CREATE TABLE IF NOT EXISTS miller_messages (
     sent_at  TEXT NOT NULL
 );
 
--- The access code that message MLR-0F2B gives away. Random on every seed, so it is not in the
--- public repo; KAN-41 checks it before the archive opens.
+-- The archive's access code and cipher key. Both random on every seed, so neither is in the
+-- public repo.
 CREATE TABLE IF NOT EXISTS miller_archive_access (
-    code TEXT PRIMARY KEY
+    code       TEXT PRIMARY KEY,
+    cipher_key TEXT NOT NULL   -- hex
 );
 
 -- Vulnerability 2: stored sensor data that is not protected well enough.
@@ -83,6 +87,45 @@ def message(code):
     return jsonify(_full(row))
 
 
+def _xor(data, key):
+    return bytes(b ^ key[i % len(key)] for i, b in enumerate(data))
+
+
+@bp.get("/archive")
+@login_required
+def archive():
+    """The raw sensor archive, behind the access code from the message log."""
+    conn = get_db()
+    access = conn.execute("SELECT code, cipher_key FROM miller_archive_access").fetchone()
+    readings = conn.execute(
+        "SELECT sensor, value, recorded_at FROM miller_sensor_readings ORDER BY recorded_at").fetchall()
+    conn.close()
+
+    given = request.args.get("code", "").strip().upper()
+    if access is None or not secrets.compare_digest(given, access["code"]):
+        return jsonify({"error": "access code rejected"}), 403
+
+    content = {
+        "station": "miller",
+        "exported_at": "2067-03-02T07:46:00Z",
+        "readings": [dict(r) for r in readings],
+        "transmissions": TRANSMISSIONS,
+        "flag": get_flag("miller") or "FLAG{local-placeholder-miller}",
+    }
+    # Deliberate flaw (KAN-41, vulnerability 2). Do not fix it: this is the challenge.
+    sealed = _xor(json.dumps(content).encode(), bytes.fromhex(access["cipher_key"]))
+    return jsonify({
+        "archive": "miller-raw-sensor-archive",
+        "store": "backup",
+        "content_type": "application/json",
+        "fields": list(content),
+        "cipher": "XOR",
+        "key_length_bits": 32,
+        "encoding": "base64",
+        "data": base64.b64encode(sealed).decode(),
+    })
+
+
 # The log of the last hours on Miller. {archive_code} is filled in by seed().
 MESSAGES = [
     # (code, sender, body, internal, sent_at)
@@ -127,10 +170,20 @@ READINGS = [
     ("time_dilation_x", 61320.0, "2067-03-02T06:00:00Z"),
 ]
 
+# Kept in the archive: the transmission that sends the crew on to Mann.
+TRANSMISSIONS = [
+    {"from": "mann-station",
+     "received_at": "2067-03-02T05:58:00Z",
+     "body": "Mann station to all ships: surface conditions excellent. Breathable air, liquid "
+             "water, stable ground. Proceed to my coordinates.",
+     "relay_note": "Newest raw sensor packet attached to this transmission: 2066-01-14."},
+]
+
 
 def seed(conn):
     archive_code = f"TIDE-{secrets.token_hex(3).upper()}"
-    conn.execute("INSERT INTO miller_archive_access (code) VALUES (?)", (archive_code,))
+    conn.execute("INSERT INTO miller_archive_access (code, cipher_key) VALUES (?, ?)",
+                 (archive_code, secrets.token_hex(4)))
     conn.executemany(
         "INSERT INTO miller_messages (code, sender, body, internal, sent_at) VALUES (?, ?, ?, ?, ?)",
         [(code, sender, body.replace("{archive_code}", archive_code), internal, sent_at)
