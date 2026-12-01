@@ -49,6 +49,28 @@ export async function signIn(username: string, password: string): Promise<User |
   }
 }
 
+// The player's account. Its password is public: seed.py prints it and the TryHackMe room lists it.
+const PLAYER = 'rookie'
+
+/** The signed-in user. Keeps an existing session (also after a refresh), otherwise signs in as the player. */
+export async function ensureUser(): Promise<User | null> {
+  const result = (await whoAmI()) ?? (await signIn(PLAYER, PLAYER))
+  return typeof result === 'string' ? null : result
+}
+
+/** JSON from the backend, or null when the request fails. With a body it is sent as JSON using `method`. */
+export async function api(path: string, body?: unknown, method = 'POST'): Promise<unknown> {
+  try {
+    const res = await fetch('/api' + path, {
+      signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store',
+      ...(body !== undefined && { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
+  }
+}
+
 // Current state of the link to the backend, re-checked every few seconds so it follows Flask
 // going down or coming back while the page is open.
 export function useBackendStatus(): LinkState {

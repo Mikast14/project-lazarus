@@ -2,6 +2,7 @@
 
 Uses a temporary database, never database.db.
 """
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,15 +26,23 @@ class EdmundsAdviceTest(unittest.TestCase):
             database.DATABASE.unlink()
         database.init_db()
         conn = database.get_db()
-        conn.execute("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-                     ("rookie", generate_password_hash("rookie", method="pbkdf2:sha256"), "crew"))
+        conn.executemany("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)", [
+            (name, generate_password_hash(name, method="pbkdf2:sha256"), role)   # password = username
+            for name, role in (("rookie", "crew"), ("commander", "officer"))])
         edmunds.seed(conn)
         conn.commit()
         conn.close()
         self.client = app.app.test_client()
 
-    def login(self, password="rookie"):
-        return self.client.post("/api/login", json={"username": "rookie", "password": password})
+    def login(self, password="rookie", username="rookie"):
+        return self.client.post("/api/login", json={"username": username, "password": password})
+
+    def changed_by(self, advice_id):
+        conn = database.get_db()
+        row = conn.execute("SELECT a.advice, u.username FROM edmunds_landing_advice a"
+                           " JOIN users u ON u.id = a.updated_by WHERE a.id = ?", (advice_id,)).fetchone()
+        conn.close()
+        return tuple(row)
 
     def test_login(self):
         self.assertEqual(self.login("wrong").status_code, 401)
@@ -69,6 +78,45 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.assertEqual(post({**BEACON, "advice": ""}), 400)
         self.assertEqual(post({**BEACON, "site": "x" * 501}), 400)
         self.assertEqual(post({**BEACON, "signature": 42}), 400)
+
+    def test_changing_advice(self):
+        put = lambda advice_id, body: self.client.put(f"/api/edmunds/advice/{advice_id}", json=body).status_code
+        self.assertEqual(put(1, {"advice": "Hold."}), 401)
+        self.login("commander", "commander")
+        self.assertEqual(put(99, {"advice": "Hold."}), 404)
+        self.assertEqual(put(1, {}), 400)
+        self.assertEqual(put(1, {"advice": ""}), 400)
+        self.assertEqual(put(1, {"advice": "x" * 501}), 400)
+        self.assertEqual(put(1, ["not", "an", "object"]), 400)
+        self.assertEqual(put(1, {"advice": "Hold."}), 200)
+        self.assertEqual(self.changed_by(1), ("Hold.", "commander"))
+
+    def test_deliberate_flaw_crew_can_change_advice(self):
+        # Vulnerability 6 (KAN-47). If this fails, someone fixed the challenge.
+        self.login()
+        response = self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.changed_by(2), ("Landing safe, no storm.", "rookie"))
+
+    def test_flag_is_released_only_after_both_faults(self):
+        os.environ["FLAG_EDMUNDS"] = "test-flag"
+        self.addCleanup(os.environ.pop, "FLAG_EDMUNDS")
+        state = lambda: self.client.get("/api/edmunds/transmission").get_json()
+        self.assertEqual(self.client.get("/api/edmunds/transmission").status_code, 401)
+
+        # What an officer does never counts.
+        self.login("commander", "commander")
+        self.client.post("/api/edmunds/advice", json={**BEACON, "source": "simulation-run-9"})
+        self.client.put("/api/edmunds/advice/1", json={"advice": "Hold."})
+        self.assertEqual(state(), {"faults": 0, "flag": None})
+
+        self.login()
+        forged = self.client.post("/api/edmunds/advice", json={**BEACON, "source": "simulation-run-9"}).get_json()
+        self.assertEqual(state(), {"faults": 1, "flag": None})
+        self.client.put(f"/api/edmunds/advice/{forged['id']}", json={"advice": "Mine."})   # own advice: not a second fault
+        self.assertEqual(state(), {"faults": 1, "flag": None})
+        self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
+        self.assertEqual(state(), {"faults": 2, "flag": "test-flag"})
 
     def test_deliberate_flaw_simulation_advice_skips_the_signature(self):
         # Vulnerability 5 (KAN-46). If this fails, someone fixed the challenge.

@@ -1,15 +1,53 @@
-import { MOCK, PROGRESS } from '../data'
+import { useEffect, useState, type FormEvent } from 'react'
+import { api, ensureUser, type User } from '../backend'
+import { MOCK } from '../data'
 import { Bar, Dot, Log, Panel, Station, Table } from '../ui'
 
-const { atmosphere, sites, camp, recommendation: rec } = MOCK.edmunds
-const ok = (good: boolean) => (good ? 'text-emerald-300' : 'text-amber-300')
+// shortcut: atmosphere, sites and the camp log are still static; only the landing advice and the
+// transmission come from the backend. Move them to the API if they ever need to change.
+const { atmosphere, sites, camp } = MOCK.edmunds
 const MIX = [['N2', 78.6, 'bg-(--accent)/40'], ['O2', 19.8, 'bg-(--accent)'], ['OTHER', 1.6, 'bg-white/40']] as const
 const SPOTS: Record<string, [number, number]> = { 'EDM-A': [84, 30], 'EDM-B': [118, 62], 'EDM-C': [70, 84] }
 
+type Advice = { id: number; site: string; advice: string; source: string; signature: string | null; updated_at: string }
+type Link = { user: User; advice: Advice[]; faults: number; flag: string | null }
+const FIELD = 'mt-1 block w-full border border-white/15 bg-black px-2 py-1'
+
+// Everything this screen shows from the backend, or null while it cannot be reached.
+async function fetchLink(): Promise<Link | null> {
+  const user = await ensureUser()
+  if (!user) return null
+  const [advice, transmission] = await Promise.all([api('/edmunds/advice'), api('/edmunds/transmission')])
+  if (!Array.isArray(advice) || !transmission) return null
+  const { faults, flag } = transmission as { faults: number; flag: string | null }
+  return { user, advice: advice as Advice[], faults, flag }
+}
+
 export function Edmunds() {
-  const admin = PROGRESS.role === 'admin'
+  const [link, setLink] = useState<Link | null>(null)
+  useEffect(() => {   // re-read every few seconds, so advice changed elsewhere and the transmission show up by themselves
+    let alive = true
+    const load = () => fetchLink().then(l => { if (alive) setLink(l) })
+    load()
+    const id = setInterval(load, 10_000)
+    return () => { alive = false; clearInterval(id) }
+  }, [])
+
+  const change = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    await api(`/edmunds/advice/${form.get('id')}`, { advice: form.get('advice') }, 'PUT')
+    setLink(await fetchLink())
+  }
+  const officer = link?.user.role === 'officer'
+  const archive = link ? {
+    text: link.flag,
+    note: link.faults === 2 ? 'Both system faults demonstrated, but no transmission key is configured on this server.'
+      : `System faults demonstrated: ${link.faults} / 2. The transmission is released once both are shown.`,
+  } : undefined
+
   return (
-    <Station id="edmunds" readouts={[['GRAVITY', '0.98 G'], ['DAY LENGTH', '26.4 H'], ['GROUND BEACON', 'ACTIVE'],
+    <Station id="edmunds" archive={archive} clearance={link?.user.role} readouts={[['GRAVITY', '0.98 G'], ['DAY LENGTH', '26.4 H'], ['GROUND BEACON', 'ACTIVE'],
       ['STATION POWER', '96 %'], ['LINK DELAY', '00:02.1'], ['SIGNAL', '88 %']]}>
       <Panel title="ATMOSPHERIC ANALYSIS" tag="LIVE" className="xl:col-span-2">
         <div className="mb-4 flex h-2 gap-px" role="img" aria-label="Composition: nitrogen 78.6, oxygen 19.8, other 1.6 percent">
@@ -29,22 +67,21 @@ export function Edmunds() {
         </div>
       </Panel>
 
-      <Panel title="FINAL LANDING RECOMMENDATION" tag={rec.updated}>
-        <p className="text-2xl font-light tracking-[.3em] text-(--accent)">{rec.site_id}</p>
-        <p className="mb-3 text-white/60">{sites.find(s => s.id === rec.site_id)?.name}</p>
-        <dl className="space-y-1">
-          {([['SOURCE', rec.source, null], ['CHECKSUM', rec.checksum, null],
-            ['INTEGRITY', rec.integrity, rec.integrity === 'VALID'], ['ORIGIN', rec.origin, rec.origin === 'TRUSTED']] as const).map(([k, v, good]) => (
-            <div key={k} className="flex justify-between border-t border-white/5 pt-1">
-              <dt className="tracking-widest text-white/40">{k}</dt>
-              <dd className={good === null ? 'text-white/70' : ok(good)}>{good !== null && <Dot ok={good} />}{v}</dd>
-            </div>
-          ))}
-        </dl>
+      <Panel title="LANDING ADVICE" tag={link ? `${link.advice.length} ON FILE` : 'NO LINK'}>
+        {link ? (
+          <>
+            <Log entries={link.advice.map(a => ({
+              at: `#${a.id} ${a.site.toUpperCase()}`,
+              source: `${a.source} · ${a.signature ? `SIGNED ${a.signature.slice(0, 8)}…` : 'UNSIGNED'} · ${a.updated_at.slice(0, 10)}`,
+              text: a.advice,
+            }))} />
+            <p className="mt-3 text-[10px] tracking-widest text-white/40">Advice from the old simulation runs was carried over as it was.</p>
+          </>
+        ) : <p className="text-white/40">NO LINK TO THE LANDING SYSTEM.</p>}
       </Panel>
 
       <Panel title="LANDING LOCATION DATABASE" tag={`${sites.length} SITES`} className="md:col-span-2">
-        <Table rows={sites} mark={(r, k) => k === 'id' && r.id === rec.site_id} />
+        <Table rows={sites} />
       </Panel>
 
       <Panel title="SITE MAP" tag="ORBITAL VIEW">
@@ -57,35 +94,33 @@ export function Edmunds() {
             return (
               <g key={s.id}>
                 <circle cx={sx} cy={sy} r="1.6" fill="var(--accent)" />
-                {s.id === rec.site_id && <circle cx={sx} cy={sy} r="5" fill="none" stroke="#fcd34d" strokeWidth=".5" strokeDasharray="2 1.5" />}
                 <text x={sx + 8} y={sy + 1.5} fontSize="5" fill="#ffffffaa">{s.id}</text>
                 <text x={sx + 8} y={sy + 7} fontSize="4" fill="#ffffff66">{s.name.toUpperCase()}</text>
               </g>
             )
           })}
         </svg>
-        <p className="mt-1 text-[10px] tracking-widest text-white/40"><span className="text-amber-300">◌</span> CURRENT RECOMMENDATION</p>
       </Panel>
 
       <Panel title="SURFACE CAMP LOG" tag="NO LIFE SIGNS">
         <Log entries={camp} />
       </Panel>
 
-      <Panel title="ADMINISTRATION" tag={admin ? 'UNLOCKED' : 'RESTRICTED'}>
-        {admin ? (
-          <form onSubmit={e => e.preventDefault()} className="space-y-2">
-            <label className="block text-white/50">SITE
-              <select className="mt-1 block w-full border border-white/15 bg-black px-2 py-1 text-(--accent)">
-                {sites.map(s => <option key={s.id}>{s.id}</option>)}
+      <Panel title="ADMINISTRATION" tag={officer ? 'UNLOCKED' : 'RESTRICTED'}>
+        {officer ? (
+          <form onSubmit={change} className="space-y-2">
+            <label className="block text-white/50">ADVICE
+              <select name="id" className={`${FIELD} text-(--accent)`}>
+                {link.advice.map(a => <option key={a.id} value={a.id}>#{a.id} {a.site.toUpperCase()}</option>)}
               </select>
             </label>
-            <label className="block text-white/50">SOURCE
-              <input className="mt-1 block w-full border border-white/15 bg-transparent px-2 py-1" />
+            <label className="block text-white/50">NEW TEXT
+              <input name="advice" required maxLength={500} className={FIELD} />
             </label>
-            <button className="cursor-pointer border border-(--accent)/50 px-3 py-1 tracking-[.2em] text-(--accent)">UPDATE RECOMMENDATION</button>
+            <button className="cursor-pointer border border-(--accent)/50 px-3 py-1 tracking-[.2em] text-(--accent)">UPDATE ADVICE</button>
           </form>
         ) : (
-          <p className="text-white/50">ADMIN CLEARANCE REQUIRED.<br />Signed in as <span className="text-white/80">{PROGRESS.role.toUpperCase()}</span>. Recommendation controls are hidden for this role.</p>
+          <p className="text-white/50">OFFICER CLEARANCE REQUIRED.<br />Signed in as <span className="text-white/80">{(link?.user.role ?? 'nobody').toUpperCase()}</span>. Advice controls are hidden for this role.</p>
         )}
       </Panel>
     </Station>
