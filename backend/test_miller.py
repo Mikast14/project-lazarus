@@ -1,0 +1,79 @@
+"""Tests for the Miller emergency messages (KAN-40). Run from backend/: python -m unittest
+
+Uses a temporary database, never database.db.
+"""
+import tempfile
+import unittest
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
+
+import database
+
+_tmp = tempfile.TemporaryDirectory()
+database.DATABASE = Path(_tmp.name) / "test.db"   # must be set before app is imported
+
+import app      # noqa: E402
+import miller   # noqa: E402
+
+USERS = [("rookie", "crew"), ("commander", "officer")]
+
+
+class MillerMessagesTest(unittest.TestCase):
+    def setUp(self):
+        if database.DATABASE.exists():
+            database.DATABASE.unlink()
+        database.init_db()
+        conn = database.get_db()
+        conn.executemany(
+            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            [(name, generate_password_hash(name, method="pbkdf2:sha256"), role) for name, role in USERS])
+        miller.seed(conn)
+        self.archive_code = conn.execute("SELECT code FROM miller_archive_access").fetchone()["code"]
+        conn.commit()
+        conn.close()
+        self.client = app.app.test_client()
+
+    def login(self, username):
+        self.client.post("/api/login", json={"username": username, "password": username})
+
+    def test_messages_need_login(self):
+        self.assertEqual(self.client.get("/api/miller/messages").status_code, 401)
+        self.assertEqual(self.client.get("/api/miller/messages/MLR-1A04").status_code, 401)
+
+    def test_crew_list_redacts_internal_messages(self):
+        self.login("rookie")
+        response = self.client.get("/api/miller/messages")
+        log = response.get_json()
+        self.assertEqual(len(log), 8)
+        internal = [m for m in log if m["internal"]]
+        self.assertEqual(len(internal), 4)
+        self.assertTrue(all(m["code"] is None and m["body"] is None for m in internal))
+        self.assertNotIn(self.archive_code, response.get_data(as_text=True))
+
+    def test_public_relay_leaks_an_internal_code(self):
+        self.login("rookie")
+        relay = next(m for m in self.client.get("/api/miller/messages").get_json() if m["code"] == "MLR-2C66")
+        self.assertIn("MLR-9B07", relay["body"])
+
+    def test_officer_list_shows_everything(self):
+        self.login("commander")
+        log = self.client.get("/api/miller/messages").get_json()
+        self.assertTrue(all(m["code"] and m["body"] for m in log))
+
+    def test_unknown_code_is_404(self):
+        self.login("rookie")
+        self.assertEqual(self.client.get("/api/miller/messages/MLR-0000").status_code, 404)
+
+    def test_deliberate_flaw_crew_reads_internal_messages_by_code(self):
+        # Vulnerability 1 (KAN-40). If this fails, someone fixed the challenge.
+        self.login("rookie")
+        leaked = self.client.get("/api/miller/messages/MLR-9B07").get_json()
+        self.assertTrue(leaked["internal"])
+        self.assertIn("MLR-0F2B", leaked["body"])
+        archive = self.client.get("/api/miller/messages/mlr-0f2b").get_json()   # lower case works too
+        self.assertIn(self.archive_code, archive["body"])
+
+
+if __name__ == "__main__":
+    unittest.main()
