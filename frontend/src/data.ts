@@ -62,29 +62,7 @@ export const MOCK = {
     // The message log and the sensor archive come from /api/miller (stations/Miller.tsx); the telemetry
     // above is only the wave chart's fallback when no backend answers.
   },
-  mann: {
-    reports: [
-      { id: 1, title: 'Orbital survey', author: 'Mann', filed: '2067-03-02', dataset: 'DS-101', data_class: 'measurement', surface_temp_c: -92, o2_pct: 0.2, pressure_kpa: 38, verdict: 'Inconclusive' },
-      { id: 2, title: 'Ice core analysis', author: 'KIPP', filed: '2067-05-19', dataset: 'DS-107', data_class: 'measurement', surface_temp_c: -95, o2_pct: 0.1, pressure_kpa: 36, verdict: 'Not habitable' },
-      { id: 3, title: 'Surface habitability assessment', author: 'Mann', filed: '2067-09-30', dataset: 'DS-114', data_class: 'measurement', surface_temp_c: 14, o2_pct: 20.4, pressure_kpa: 96, verdict: 'Habitable - landing recommended' },
-      { id: 4, title: 'Atmospheric composition', author: 'KIPP', filed: '2067-06-11', dataset: 'DS-109', data_class: 'measurement', surface_temp_c: -89, o2_pct: 0.3, pressure_kpa: 37, verdict: 'Ammonia / chlorine - toxic' },
-    ],
-    simulations: [
-      { id: 'SIM-2067-01', run_date: '2067-01-12', model: 'baseline climate', surface_temp_c: -96, o2_pct: 0.1, pressure_kpa: 35, verdict: 'Not habitable' },
-      { id: 'SIM-2067-02', run_date: '2067-01-20', model: 'seasonal maximum', surface_temp_c: -71, o2_pct: 0.2, pressure_kpa: 39, verdict: 'Not habitable' },
-      { id: 'SIM-2067-03', run_date: '2067-02-03', model: 'volcanic outgassing', surface_temp_c: -80, o2_pct: 0.4, pressure_kpa: 44, verdict: 'Not habitable' },
-      { id: 'SIM-2067-04', run_date: '2067-02-15', model: 'terraforming projection, +400 years', surface_temp_c: 14, o2_pct: 20.4, pressure_kpa: 96, verdict: 'Habitable (projected)' },
-    ],
-    history: {
-      1: [{ rev: 1, edited_at: '2067-06-11', editor: 'KIPP', body: 'Filed. No changes since.' }],
-      2: [{ rev: 1, edited_at: '2067-06-11', editor: 'KIPP', body: 'Filed. No changes since.' }],
-      3: [{ rev: 1, edited_at: '2067-06-20', editor: 'KIPP', body: 'Draft created. Awaiting ground measurements.' },
-        { rev: 2, edited_at: '2067-07-02', editor: 'Mann', body: 'Preliminary: frozen cloud layer. No surface located yet.' },
-        { rev: 5, edited_at: '2067-09-30', editor: 'Mann', body: 'Final. Habitable - landing recommended.' }],
-      4: [{ rev: 1, edited_at: '2067-06-11', editor: 'KIPP', body: 'Filed. No changes since.' }],
-    } as Record<number, { rev: number; edited_at: string; editor: string; body: string }[]>,
-    recommendations: [{ issued: '2067-09-30', issuer: 'Mann', text: 'LANDING RECOMMENDED. Surface habitable. Bring the colony.' }],
-  },
+  // Mann's reports, report history, measurements and archived landing plan come from /api/mann (stations/Mann.tsx).
   edmunds: {
     atmosphere: [
       { metric: 'Oxygen', value: 19.8, unit: '%', nominal: '19.5 - 23.5', fill: 62 },
