@@ -23,6 +23,23 @@ async function fetchLink(): Promise<Link | null> {
   return { user, advice: advice as Advice[], faults, flag }
 }
 
+// Files or changes advice and returns the station's answer as a line for the screen.
+// Not api(): the reason for a refusal has to reach the player.
+async function send(method: string, path: string, body: unknown): Promise<string> {
+  try {
+    const res = await fetch('/api/edmunds/advice' + path, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(3_000),
+    })
+    const answer = await res.json() as { id?: number; status?: string; error?: string }
+    return res.ok ? `${answer.status} #${answer.id}`.toUpperCase() : `REJECTED: ${answer.error ?? `error ${res.status}`}`.toUpperCase()
+  } catch {
+    return 'REJECTED: NO LINK TO THE LANDING SYSTEM'
+  }
+}
+
+const Reply = ({ text }: { text: string }) => text &&
+  <p role="status" className={`mt-3 text-[10px] tracking-widest ${text.startsWith('REJECTED') ? 'text-amber-300' : 'text-emerald-300'}`}>{text}</p>
+
 export function Edmunds() {
   const [link, setLink] = useState<Link | null>(null)
   useEffect(() => {   // re-read every few seconds, so advice changed elsewhere and the transmission show up by themselves
@@ -33,17 +50,25 @@ export function Edmunds() {
     return () => { alive = false; clearInterval(id) }
   }, [])
 
+  const [changed, setChanged] = useState('')
   const change = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    await api(`/edmunds/advice/${form.get('id')}`, { advice: form.get('advice') }, 'PUT')
+    setChanged(await send('PUT', `/${form.get('id')}`, { advice: form.get('advice') }))
+    setLink(await fetchLink())
+  }
+  const [submitted, setSubmitted] = useState('')
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const { signature, ...fields } = Object.fromEntries(new FormData(e.currentTarget))
+    setSubmitted(await send('POST', '', { ...fields, ...(signature && { signature }) }))
     setLink(await fetchLink())
   }
   const officer = link?.user.role === 'officer'
   const archive = link ? {
     text: link.flag,
     note: link.faults === 2 ? 'Both system faults demonstrated, but no transmission key is configured on this server.'
-      : `System faults demonstrated: ${link.faults} / 2. The transmission is released once both are shown.`,
+      : 'No verified transmission recovered from this station.',
   } : undefined
 
   return (
@@ -107,21 +132,35 @@ export function Edmunds() {
       </Panel>
 
       <Panel title="ADMINISTRATION" tag={officer ? 'UNLOCKED' : 'RESTRICTED'}>
-        {officer ? (
-          <form onSubmit={change} className="space-y-2">
-            <label className="block text-white/50">ADVICE
-              <select name="id" className={`${FIELD} text-(--accent)`}>
-                {link.advice.map(a => <option key={a.id} value={a.id}>#{a.id} {a.site.toUpperCase()}</option>)}
-              </select>
-            </label>
-            <label className="block text-white/50">NEW TEXT
-              <input name="advice" required maxLength={500} className={FIELD} />
-            </label>
-            <button className="cursor-pointer border border-(--accent)/50 px-3 py-1 tracking-[.2em] text-(--accent)">UPDATE ADVICE</button>
-          </form>
-        ) : (
+        {!officer && (
           <p className="text-white/50">OFFICER CLEARANCE REQUIRED.<br />Signed in as <span className="text-white/80">{(link?.user.role ?? 'nobody').toUpperCase()}</span>. Advice controls are hidden for this role.</p>
         )}
+        {/* Hidden for crew, not left out: it has to stay in the page (KAN-47). */}
+        <form onSubmit={change} hidden={!officer} className="space-y-2">
+          <label className="block text-white/50">ADVICE
+            <select name="id" className={`${FIELD} text-(--accent)`}>
+              {link?.advice.map(a => <option key={a.id} value={a.id}>#{a.id} {a.site.toUpperCase()}</option>)}
+            </select>
+          </label>
+          <label className="block text-white/50">NEW TEXT
+            <input name="advice" required maxLength={500} className={FIELD} />
+          </label>
+          <button className="cursor-pointer border border-(--accent)/50 px-3 py-1 tracking-[.2em] text-(--accent)">UPDATE ADVICE</button>
+          <Reply text={changed} />
+        </form>
+      </Panel>
+
+      <Panel title="SUBMIT ADVICE" tag="RELAY">
+        <p className="text-white/60">New advice must carry the signature of its source.</p>
+        <form onSubmit={submit} className="mt-2 space-y-2">
+          {(['site', 'advice', 'source', 'signature'] as const).map(name => (
+            <label key={name} className="block text-white/50">{name.toUpperCase()}
+              <input name={name} required={name !== 'signature'} maxLength={500} autoComplete="off" spellCheck={false} className={FIELD} />
+            </label>
+          ))}
+          <button className="cursor-pointer border border-(--accent)/50 px-3 py-1 tracking-[.2em] text-(--accent)">SUBMIT ADVICE</button>
+        </form>
+        <Reply text={submitted} />
       </Panel>
     </Station>
   )

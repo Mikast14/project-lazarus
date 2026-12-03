@@ -137,6 +137,20 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   een `crew`-gebruiker heeft aangetoond en geeft vlag 3 pas terug bij twee. De vlag komt uit
   `FLAG_EDMUNDS` en staat dus nooit in de frontend. De atmosfeer, de landingsplaatsen en het
   kamplogboek zijn nog vaste gegevens in de frontend.
+- **Edmunds speelbaar vanaf het scherm (3 december, nog niet gecommit).** Gelijkgetrokken met Miller
+  en Mann, voor spelers die vijf maanden op de opleiding zitten. Nieuw paneel SUBMIT ADVICE voor
+  iedereen, dat de weigering van de backend letterlijk toont. Het wijzigformulier staat nu voor
+  `crew` verborgen in de pagina (`hidden`) in plaats van weggelaten. De teller "faults 0 / 2" is
+  van het scherm; hij zit nog wel in het antwoord van `/api/edmunds/transmission`. De testdata heeft
+  acht adviezen in plaats van drie, als ruis. Nieuwe testdata alleen op site `edmunds` zetten:
+  het landingsplan van Mann toont elke `mann`-rij. Na het binnenhalen `seed.py` opnieuw draaien.
+- **De twee Edmunds-fouten hangen aan elkaar (3 december, nog niet gecommit).** `PUT
+  /api/edmunds/advice/<id>` werkt alleen nog als de gebruiker zelf een ander advies in het systeem
+  heeft staan. Crew kan niet tekenen en komt dus alleen via kwetsbaarheid 5 aan een eigen advies.
+  De rol wordt nog steeds bewust niet gecontroleerd. `POST /api/edmunds/advice` weigert een advies
+  dat al in het systeem staat (409), anders kon je een getekend advies uit de lijst opnieuw insturen.
+  Het wijzigformulier toont nu het antwoord van de backend. De privé-walkthrough "Edmunds
+  walkthrough: vlag 3" beschrijft nog de oude route en moet worden bijgewerkt.
 - **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
   `/api/users` werkt alleen nog als je bent ingelogd.
 - **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
@@ -219,11 +233,7 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 
 ### Bekende beperkingen
 
-- De speler moet zelf ontdekken dat hij een advies kan insturen met `POST /api/edmunds/advice`;
-  daar is geen knop voor. Het adres voor wijzigen staat wel in de code van de pagina.
-
-- Een bestaand, ondertekend advies kan opnieuw ingestuurd worden. Dat is onschuldig: je kunt er
-  geen eigen tekst mee vervalsen en het telt niet als bewijs voor de vlag.
+- Een officier heeft nu ook eerst een eigen advies nodig voordat hij iets kan wijzigen.
 - Er is geen limiet op het aantal inlogpogingen.
 - De backend is op macOS en Windows (Fabio's pc, 1 december) gedraaid en getest, nog niet op Linux.
 - Nog niet getest: het wrak in de minigame, de weergave op een telefoon, snelheid op een echt

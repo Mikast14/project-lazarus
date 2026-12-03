@@ -60,8 +60,9 @@ class EdmundsAdviceTest(unittest.TestCase):
     def test_list_shows_signed_and_unsigned_advice(self):
         self.login()
         advice = self.client.get("/api/edmunds/advice").get_json()
-        self.assertEqual(len(advice), 3)
-        self.assertEqual([bool(row["signature"]) for row in advice], [True, True, False])
+        self.assertEqual(len(advice), len(edmunds.ADVICE))
+        self.assertEqual([row["source"] for row in advice if not row["signature"]],
+                         ["simulation-run-7", "simulation-run-12"])
 
     def test_beacon_advice_needs_a_valid_signature(self):
         self.login()
@@ -70,6 +71,10 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.assertEqual(post(signature="made-up"), 400)
         self.assertEqual(post(signature="handtekening-é"), 400)
         self.assertEqual(post(signature=edmunds.sign(**BEACON)), 201)
+        self.assertEqual(post(signature=edmunds.sign(**BEACON)), 409)   # already on file
+        on_file = self.client.get("/api/edmunds/advice").get_json()[0]   # signed advice from the list
+        replay = {name: on_file[name] for name in ("site", "advice", "source", "signature")}
+        self.assertEqual(self.client.post("/api/edmunds/advice", json=replay).status_code, 409)
 
     def test_bad_input_is_rejected(self):
         self.login()
@@ -88,14 +93,24 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.assertEqual(put(1, {"advice": ""}), 400)
         self.assertEqual(put(1, {"advice": "x" * 501}), 400)
         self.assertEqual(put(1, ["not", "an", "object"]), 400)
+        self.assertEqual(put(1, {"advice": "Hold."}), 403)     # no advice of their own on file yet
+        own = self.forge()
+        self.assertEqual(put(own, {"advice": "Hold."}), 403)   # their only advice is the one being changed
         self.assertEqual(put(1, {"advice": "Hold."}), 200)
         self.assertEqual(self.changed_by(1), ("Hold.", "commander"))
+
+    def forge(self, advice="Landing zone clear."):
+        """Files unsigned advice through vulnerability 5 and returns its number."""
+        return self.client.post("/api/edmunds/advice",
+                                json={**BEACON, "advice": advice, "source": "simulation-run-9"}).get_json()["id"]
 
     def test_deliberate_flaw_crew_can_change_advice(self):
         # Vulnerability 6 (KAN-47). If this fails, someone fixed the challenge.
         self.login()
-        response = self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
-        self.assertEqual(response.status_code, 200)
+        change = lambda: self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
+        self.assertEqual(change().status_code, 403)   # crew has no advice of its own until vulnerability 5
+        self.forge()
+        self.assertEqual(change().status_code, 200)
         self.assertEqual(self.changed_by(2), ("Landing safe, no storm.", "rookie"))
 
     def test_flag_is_released_only_after_both_faults(self):
@@ -106,14 +121,17 @@ class EdmundsAdviceTest(unittest.TestCase):
 
         # What an officer does never counts.
         self.login("commander", "commander")
-        self.client.post("/api/edmunds/advice", json={**BEACON, "source": "simulation-run-9"})
+        self.forge()
         self.client.put("/api/edmunds/advice/1", json={"advice": "Hold."})
+        self.assertEqual(self.changed_by(1), ("Hold.", "commander"))
         self.assertEqual(state(), {"faults": 0, "flag": None})
 
         self.login()
-        forged = self.client.post("/api/edmunds/advice", json={**BEACON, "source": "simulation-run-9"}).get_json()
+        forged = self.forge("Mine.")
+        self.forge("Also mine.")
         self.assertEqual(state(), {"faults": 1, "flag": None})
-        self.client.put(f"/api/edmunds/advice/{forged['id']}", json={"advice": "Mine."})   # own advice: not a second fault
+        self.client.put(f"/api/edmunds/advice/{forged}", json={"advice": "Mine too."})   # own advice: not a second fault
+        self.assertEqual(self.changed_by(forged), ("Mine too.", "rookie"))
         self.assertEqual(state(), {"faults": 1, "flag": None})
         self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
         self.assertEqual(state(), {"faults": 2, "flag": "test-flag"})
