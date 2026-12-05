@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS progress (
               CHECK (planet IN ('miller', 'mann', 'edmunds')),
     solved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- The hints TARS has given, by their text. One that is here can be read again at any time; a new
+-- one is only given a while after the last (HINT_WAIT_S in app.py). given_at is seconds since 1970.
+CREATE TABLE IF NOT EXISTS hints_given (
+    hint     TEXT PRIMARY KEY,
+    given_at REAL NOT NULL
+);
 """
 
 def get_db():

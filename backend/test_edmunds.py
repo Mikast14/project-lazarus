@@ -57,6 +57,47 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/edmunds/advice").status_code, 401)
         self.assertEqual(self.client.post("/api/edmunds/advice", json=BEACON).status_code, 401)
 
+    def test_a_new_hint_has_to_wait(self):
+        get = lambda number: self.client.get(f"/api/hints/{number}?planet=edmunds")
+        self.login()
+        self.assertEqual(get(1).status_code, 200)
+        late = get(2)
+        self.assertEqual(late.status_code, 429)
+        self.assertIn("in 30 minutes", late.get_json()["error"])
+        self.assertEqual(get(1).status_code, 200)   # one already given can be read again
+        conn = database.get_db()                    # half an hour later
+        conn.execute("UPDATE hints_given SET given_at = given_at - ?", (app.HINT_WAIT_S,))
+        conn.commit()
+        conn.close()
+        self.assertEqual(get(2).status_code, 200)
+        self.assertEqual(get(3).status_code, 429)
+
+    def test_hints_follow_the_player(self):
+        self.addCleanup(setattr, app, "HINT_WAIT_S", app.HINT_WAIT_S)
+        app.HINT_WAIT_S = 0   # the waiting has its own test
+        get = lambda path: self.client.get("/api/hints/" + path)
+        self.assertEqual(get("1").status_code, 401)
+        self.login()
+        self.assertEqual(get("1").status_code, 404)                  # first unsolved station: Miller, no hints yet
+        self.assertEqual(get("1?planet=database").status_code, 404)  # not a station
+        self.assertEqual(get("1?planet=edmunds").get_json(),
+                         {"planet": "edmunds", "hint": edmunds.HINTS_FORGE[0], "number": 1, "total": len(edmunds.HINTS_FORGE)})
+        self.assertEqual(get("0?planet=edmunds").status_code, 404)
+        self.assertEqual(get(f"{len(edmunds.HINTS_FORGE) + 1}?planet=edmunds").status_code, 404)
+
+        conn = database.get_db()   # what KAN-49 will do after it has verified flags 1 and 2
+        conn.executemany("INSERT INTO progress (planet) VALUES (?)", [("miller",), ("mann",)])
+        conn.commit()
+        self.assertEqual(get("1").get_json()["planet"], "edmunds")
+        self.forge()
+        self.assertEqual(get("1").get_json()["hint"], edmunds.HINTS_CHANGE[0])
+        self.client.put("/api/edmunds/advice/2", json={"advice": "Landing safe, no storm."})
+        self.assertEqual(get("1").get_json()["total"], 1)             # both shown: one closing line
+        conn.execute("INSERT INTO progress (planet) VALUES ('edmunds')")
+        conn.commit()
+        conn.close()
+        self.assertIsNone(get("1").get_json()["planet"])
+
     def test_list_shows_signed_and_unsigned_advice(self):
         self.login()
         advice = self.client.get("/api/edmunds/advice").get_json()

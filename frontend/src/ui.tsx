@@ -1,7 +1,10 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { apiGet, type ApiResult } from './backend'
 import { PLANETS, PROGRESS, VOICES, type LogEntry, type PlanetId, type Row } from './data'
 import { sfx } from './sound'
 import { Surface } from './Surface'
+import { LEAVE_S, Tars } from './Tars'
 
 const CORNERS = ['-top-px -left-px border-t border-l', '-top-px -right-px border-t border-r',
   '-bottom-px -left-px border-b border-l', '-bottom-px -right-px border-b border-r']
@@ -61,17 +64,17 @@ export function Table({ rows, mark }: { rows: Row[]; mark?: (row: Row, key: stri
   )
 }
 
-/** A recorded message that types itself out, one character at a time, shortly after the screen opens. */
-function Voice({ lines }: { lines: string[] }) {
+/** A recorded message that types itself out, one character at a time, `delay` ms after it appears. */
+function Voice({ lines, delay = 1700 }: { lines: string[]; delay?: number }) {
   const text = lines.join('\n')
   const [shown, setShown] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? text.length : 0))
   useEffect(() => {
     if (shown >= text.length) return
     // wait for the title to settle before the first character; pause a little at the end of each line
-    const wait = shown === 0 ? 1700 : text[shown - 1] === '\n' ? 520 : 30
+    const wait = shown === 0 ? delay : text[shown - 1] === '\n' ? 520 : 30
     const id = setTimeout(() => { if (shown % 3 === 0) sfx.type(); setShown(shown + 1) }, wait)
     return () => clearTimeout(id)
-  }, [shown, text])
+  }, [shown, text, delay])
   const [speaker, ...rest] = text.slice(0, shown).split('\n')
   return (
     <div className="mt-4 min-h-16 max-w-md border-l border-(--accent)/50 pl-3 text-xs leading-relaxed [text-shadow:0_0_12px_#000]">
@@ -85,6 +88,66 @@ function Voice({ lines }: { lines: string[] }) {
   )
 }
 
+type Hint = { planet: PlanetId | null; hint: string; number: number; total: number }
+const BUTTON = 'cursor-pointer border border-(--accent)/60 px-3 py-1 text-[10px] tracking-[.25em] text-(--accent) hover:bg-(--accent)/10 disabled:cursor-default disabled:opacity-40'
+
+/** TARS with one hint at a time from the backend, so the page never holds the hints itself.
+    The backend picks the hint from how far the player is; `id` is the station screen he is asked on. */
+export function Guidance({ id, onClose }: { id?: PlanetId; onClose: () => void }) {
+  const [n, setN] = useState(1)
+  const [answer, setAnswer] = useState<ApiResult<Hint>>()
+  useEffect(() => {
+    let alive = true
+    apiGet<Hint>(`/hints/${n}${id ? `?planet=${id}` : ''}`).then(a => { if (alive) setAnswer(a) })
+    return () => { alive = false }
+  }, [id, n])
+  const planet = answer?.ok ? answer.data.planet : id
+  // Closing waits for him to roll away, unless motion is reduced.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [leaving, setLeaving] = useState(false)
+  const close = useCallback(() => {
+    if (calm) return onClose()
+    setLeaving(true)
+    setTimeout(onClose, LEAVE_S * 1000)
+  }, [calm, onClose])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [close])
+
+  const accent = PLANETS.find(p => p.id === planet)?.color ?? '#f1c27d'
+  const text = !answer ? '' : answer.ok ? answer.data.hint
+    : answer.status === 404 || answer.status === 429 ? answer.error   // nothing on file, or too soon for a new hint
+    : 'I have no link to the Endurance. My guidance files are out of reach.'
+  const [opened] = useState(() => performance.now())
+  // the first line waits until he has walked in
+  const delay = useMemo(() => Math.max(300, 2600 - (performance.now() - opened)), [text, opened])
+  const speaker = answer?.ok && planet ? `TARS // ${planet.toUpperCase()} // GUIDANCE ${answer.data.number} / ${answer.data.total}` : 'TARS'
+  return (
+    <motion.div role="dialog" aria-modal aria-label="Guidance from TARS" onClick={close} style={{ '--accent': accent } as CSSProperties}
+      initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={leaving ? { duration: 0.45, delay: LEAVE_S - 0.5 } : { duration: 0.5 }}
+      className="pointer-events-auto fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 overflow-hidden bg-black/75 p-4 md:flex-row">
+      {/* a scan line sweeps down as the link opens */}
+      {!calm && <motion.span aria-hidden className="pointer-events-none absolute inset-x-0 h-px bg-(--accent)"
+        initial={{ top: '0%', opacity: 0.9 }} animate={{ top: '100%', opacity: 0 }} transition={{ duration: 1.3, ease: 'easeOut' }} />}
+      {/* the bubble springs out of him once he has arrived, and folds back before he leaves */}
+      <motion.div onClick={e => e.stopPropagation()} style={{ transformOrigin: '100% 50%' }}
+        initial={{ opacity: 0, scale: 0.6, x: 60 }} animate={leaving ? { opacity: 0, scale: 0.6, x: 60 } : { opacity: 1, scale: 1, x: 0 }}
+        transition={leaving ? { duration: 0.25 } : { type: 'spring', stiffness: 260, damping: 20, delay: calm ? 0 : 2.3 }}
+        className="relative order-2 w-full max-w-md border border-(--accent)/60 bg-black/85 p-4 md:order-1">
+        <span aria-hidden className="absolute top-1/2 -right-1.5 hidden h-3 w-3 rotate-45 border-t border-r border-(--accent)/60 bg-black md:block" />
+        {text ? <Voice key={text} lines={[speaker, text]} delay={delay} /> : <p className="min-h-20 text-white/40">…</p>}
+        <div className="mt-4 flex gap-2">
+          <button disabled={!answer?.ok || n >= answer.data.total} onClick={() => setN(n + 1)} className={BUTTON}>NEXT HINT</button>
+          <button autoFocus onClick={close} className={BUTTON}>DISMISS</button>
+        </div>
+      </motion.div>
+      <div className="order-1 h-[42vh] w-full md:order-2 md:h-[85vh] md:w-1/2"><Tars line={text} accent={accent} leaving={leaving} /></div>
+    </motion.div>
+  )
+}
+
 /** `archive` and `clearance` come from the backend once a station is wired to it; without them the placeholders show. */
 export function Station({ id, readouts, children, archive, clearance = PROGRESS.role }: {
   id: PlanetId; readouts: [label: string, value: string][]; children: ReactNode
@@ -94,6 +157,7 @@ export function Station({ id, readouts, children, archive, clearance = PROGRESS.
   const p = PLANETS[index]
   const transmission = archive ? archive.text : PROGRESS.transmissions.find(t => t.planet === id)?.text
   const [site, setSite] = useState(false)   // false = station data, true = the landing-site camera
+  const [tars, setTars] = useState(false)
   const tab = (on: boolean) => `cursor-pointer border px-3 py-2 text-[10px] tracking-[.3em] ${on ? 'border-(--accent) bg-(--accent)/15 text-(--accent)' : 'border-white/20 bg-black/40 hover:border-(--accent) hover:text-(--accent)'}`
   return (
     <main style={{ '--accent': p.color } as CSSProperties} className={`station absolute inset-0 overflow-y-auto ${id === 'mann' ? 'damaged' : ''}`}>
@@ -110,6 +174,7 @@ export function Station({ id, readouts, children, archive, clearance = PROGRESS.
           <div className="flex flex-wrap justify-end gap-2">
             <button onClick={() => setSite(false)} aria-pressed={!site} className={tab(!site)}>STATION DATA</button>
             <button onClick={() => setSite(true)} aria-pressed={site} className={tab(site)}>LANDING SITE</button>
+            <button onClick={() => setTars(true)} className={tab(false)}>ASK TARS</button>
             <button onClick={() => { location.hash = '' }}
               className="cursor-pointer border border-white/20 bg-black/40 px-4 py-2 text-[10px] tracking-[.3em] hover:border-(--accent) hover:text-(--accent)">
               ← RETURN TO GARGANTUA
@@ -152,6 +217,7 @@ export function Station({ id, readouts, children, archive, clearance = PROGRESS.
           <span>REMOTE LINK · READ ONLY</span><span>CLEARANCE: {clearance.toUpperCase()}</span><span>LAZARUS MISSION ARCHIVE</span>
         </p>
       </div>
+      {tars && <Guidance id={id} onClose={() => setTars(false)} />}
     </main>
   )
 }

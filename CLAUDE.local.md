@@ -151,6 +151,23 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   dat al in het systeem staat (409), anders kon je een getekend advies uit de lijst opnieuw insturen.
   Het wijzigformulier toont nu het antwoord van de backend. De privé-walkthrough "Edmunds
   walkthrough: vlag 3" beschrijft nog de oude route en moet worden bijgewerkt.
+- **Hintsysteem met TARS (3 en 4 december, nog niet gecommit).** Knop ASK TARS op het
+  navigatiescherm en op elk stationsscherm. `frontend/src/Tars.tsx` tekent de robot in 3D: hij
+  loopt binnen, draait naar de lezer, volgt de muis en maakt bij elke nieuwe regel een gebaar. Bij
+  het sluiten spreidt hij zijn platen tot een wiel en rolt hij weg (`LEAVE_S`). Het venster met de
+  tekstwolk is `Guidance` in `ui.tsx`.
+  De speler kiest niets: `GET /api/hints/<n>` in `app.py` bepaalt zelf waar hij is. Op een
+  stationsscherm is dat dat station (`?planet=`); op het navigatiescherm het eerste station in
+  missievolgorde dat nog niet in de tabel `progress` staat. Binnen een station bepaalt het
+  planeetbestand de stap, met een functie `hints(conn)` die de hints voor die stap teruggeeft, van
+  vaag naar specifiek; NEXT HINT loopt daar doorheen. Edmunds kijkt welke van de twee fouten al
+  zijn aangetoond. **Dit leunt op KAN-49:** nog niets schrijft naar `progress`, dus op het
+  navigatiescherm wijst TARS voorlopig altijd naar Miller. KAN-49 moet na een goedgekeurde vlag
+  een rij met `miller`, `mann` of `edmunds` in `progress` zetten. Fabio en Anselm moeten `hints(conn)`
+  toevoegen aan `miller.py` en `mann.py`; tot dan zegt TARS dat hij voor die stations niets heeft.
+  Een nieuwe hint kan één keer per dertig minuten (`HINT_WAIT_S` in `app.py`); de backend houdt dat
+  bij in de tabel `hints_given`. Een hint die al gegeven is kan altijd opnieuw gelezen worden.
+  `seed.py` draaien zet de wachttijd terug. Bekeken via losse schermafbeeldingen, niet in de echte app.
 - **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
   `/api/users` werkt alleen nog als je bent ingelogd.
 - **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
