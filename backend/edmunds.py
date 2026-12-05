@@ -130,6 +130,13 @@ def change_advice(advice_id):
 def transmission():
     """How many of the two faults the crew has demonstrated, and flag 3 once it is both."""
     conn = get_db()
+    faults = sum(demonstrated(conn))
+    conn.close()
+    return jsonify({"faults": faults, "flag": get_flag("edmunds") if faults == 2 else None})
+
+
+def demonstrated(conn):
+    """Which of the two faults the crew has shown: (forged, changed)."""
     crew = "(SELECT id FROM users WHERE role = 'crew')"
     forged = conn.execute(   # vulnerability 5: crew got unsigned advice accepted
         "SELECT EXISTS (SELECT 1 FROM edmunds_landing_advice"
@@ -137,13 +144,37 @@ def transmission():
     changed = conn.execute(  # vulnerability 6: crew changed advice that was already on file
         "SELECT EXISTS (SELECT 1 FROM edmunds_landing_advice"
         f" WHERE created_by IS NULL AND updated_by IN {crew})").fetchone()[0]
-    conn.close()
-    faults = forged + changed
-    return jsonify({"faults": faults, "flag": get_flag("edmunds") if faults == 2 else None})
+    return forged, changed
 
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# What TARS says when asked (GET /api/hints/<n>), per step, from vague to specific.
+HINTS_FORGE = [
+    "Start with the landing advice list. Not every entry was checked the same way.",
+    "Two entries carry no signature. Look at where they came from.",
+    "The relay refuses advice without a valid signature, unless it believes the advice comes from a "
+    "certain kind of source. The source is whatever you type.",
+]
+HINTS_CHANGE = [
+    "Your advice is on file. Now look at the administration panel: it says its controls are hidden "
+    "for your role. Hidden is not the same as gone.",
+    "Your browser can show you what the page is holding back. Inspect the administration panel.",
+    "Bring the hidden form back and change an advice that was on file before yours. The station "
+    "checks that you are signed in. It never asks what your role is.",
+]
+
+
+def hints(conn):
+    """The hints for the step the crew has reached, or one status line once both faults are shown."""
+    forged, changed = demonstrated(conn)
+    if not forged:
+        return HINTS_FORGE
+    if not changed:
+        return HINTS_CHANGE
+    return "Both faults are shown. The transmission is waiting in the archive panel of this station."
 
 
 ADVICE = [

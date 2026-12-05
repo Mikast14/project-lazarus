@@ -8,6 +8,7 @@ import { Minigame } from './Minigame'
 import { Scene } from './Scene'
 import { fadeMusic, setMood, setSound, sfx } from './sound'
 import { Edmunds } from './stations/Edmunds'
+import { Guidance } from './ui'
 import { Mann } from './stations/Mann'
 import { Miller } from './stations/Miller'
 
@@ -67,6 +68,7 @@ export default function App() {
     setIntro(false); setSettling(true)
     setTimeout(() => setSettling(false), FLIGHT_S * 1000 - 300)
   }, [])
+  const [asking, setAsking] = useState(false) // TARS is on screen
   const [dismissed, setDismissed] = useState(false) // player closed the ending and kept exploring
   const labels = useRef<Record<string, HTMLElement | null>>({})
 
@@ -161,6 +163,7 @@ export default function App() {
       </button>
 
       {playing && <Minigame onExit={() => setPlaying(false)} />}
+      {asking && home && <div className="ui"><Guidance onClose={() => setAsking(false)} /></div>}
 
       <AnimatePresence>
         {intro && <Intro key="intro" onDone={endIntro} />}
@@ -203,6 +206,9 @@ export default function App() {
                 ))}
                 <li className="mt-2">{/* same as clicking the ship; here so it can be reached by keyboard */}
                   <button onClick={play} className="pointer-events-auto cursor-pointer border border-white/20 px-2 py-1 tracking-[.25em] text-white/70 hover:border-amber-200 hover:text-amber-200">▶ FLIGHT SIMULATOR</button>
+                </li>
+                <li className="mt-2">
+                  <button onClick={() => setAsking(true)} className="pointer-events-auto cursor-pointer border border-white/20 px-2 py-1 tracking-[.25em] text-white/70 hover:border-amber-200 hover:text-amber-200">◆ ASK TARS</button>
                 </li>
               </ul>
 
