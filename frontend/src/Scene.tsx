@@ -1,7 +1,8 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
-import { FLIGHT_S, PLANETS, PROGRESS, uiZoom, type PlanetId } from './data'
+import { useRecovered } from './backend'
+import { FLIGHT_S, PLANETS, uiZoom, type PlanetId } from './data'
 
 const HOME = new THREE.Vector3(0, 1.6, 17)
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -308,8 +309,10 @@ function Planet({ p, kind, labels, hovered, onHover, onSelect }: { p: (typeof PL
     uA: { value: new THREE.Color(p.color) }, uHover: { value: 0 }, uTime: { value: kind * 40 },
     // the beacon starts on the side facing the navigation camera, a little north of centre
     uBeacon: { value: HOME.clone().sub(new THREE.Vector3(...p.pos)).normalize().add(new THREE.Vector3(0, 0.3, 0)).normalize() },
-    uBeaconCol: { value: new THREE.Color(PROGRESS.recovered.includes(p.id) ? '#4dff8f' : '#ffab2e') },   // amber until its transmission is recovered
+    uBeaconCol: { value: new THREE.Color() },
   }), [p, kind])
+  const got = useRecovered().includes(p.id)
+  useEffect(() => { uniforms.uBeaconCol.value.set(got ? '#4dff8f' : '#ffab2e') }, [uniforms, got])   // amber until its transmission is recovered
   useFrame(({ camera, size }, dt) => {
     if (!still) {
       mesh.current.rotation.y += dt * 0.03; uniforms.uTime.value += Math.min(dt, 0.1)
@@ -618,7 +621,7 @@ function Shuttle({ focus }: { focus: PlanetId | null }) {
 // transmission is recovered, since it gives away what happened there.
 function Debris() {
   const field = useRef<THREE.Group>(null!)
-  const shown = PROGRESS.recovered.includes('mann')
+  const shown = useRecovered().includes('mann')
   useFrame((_, dt) => { if (shown && !still) { field.current.rotation.x += dt * 0.11; field.current.rotation.y += dt * 0.07 } })
   if (!shown) return null
   return (

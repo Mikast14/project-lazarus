@@ -51,5 +51,6 @@ def init_db():
 
 def get_flag(planet):
     """The real flag for 'miller', 'mann' or 'edmunds', from FLAG_MILLER etc. Never stored in the repo
-    or the database; on the VM they come from an env file only the backend account may read."""
-    return os.environ.get(f"FLAG_{planet.upper()}")
+    or the database; on the VM they come from an env file only the backend account may read.
+    Without it (local development) a placeholder, so the whole mission can be played through."""
+    return os.environ.get(f"FLAG_{planet.upper()}") or f"FLAG{{local-placeholder-{planet}}}"

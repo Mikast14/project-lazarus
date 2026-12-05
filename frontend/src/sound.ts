@@ -203,6 +203,11 @@ export const sfx = {
   pulse: () => { boom(0.3); tone(220, 0.7, { type: 'sawtooth', volume: 0.035 }); tone(440, 0.9, { volume: 0.03, delay: 0.05, wet: 1 }) },
   pickup: () => { tone(660, 0.12, { volume: 0.05 }); tone(990, 0.2, { volume: 0.05, delay: 0.08 }) },
   deny: () => { tone(140, 0.3, { type: 'sawtooth', volume: 0.05 }); tone(105, 0.45, { type: 'sawtooth', volume: 0.05, delay: 0.12 }) },
+  /** A station answers: a deep hit, then a signal climbing out of the noise. */
+  recover: () => {
+    boom(0.45); brass([65.41, 98, 130.81, 196], 4.5, [300, 1800, 200], 0.15, 0.6)
+    ;[392, 523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => tone(hz, 2.4, { volume: 0.045, delay: 0.5 + i * 0.22, attack: 0.05, wet: 1 }))
+  },
   /** A slow swelling major chord that opens up, with rising notes over the top. */
   complete: () => {
     brass([110, 138.59, 164.81, 220, 277.18, 329.63], 14, [150, 2600, 300], 0.11, 5.5)

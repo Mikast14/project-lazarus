@@ -31,18 +31,7 @@ export const VOICES: Record<PlanetId, string[]> = {
 
 export type LogEntry = { at: string; source: string; text: string }
 
-export type Progress = { role: string; recovered: PlanetId[]; transmissions: { planet: PlanetId; text: string }[]; complete: boolean }
-
-// shortcut: design phase runs on this static placeholder data (no flags, no hidden records);
-// replace MOCK lookups with fetch('/api' + path) when the Flask backend is wired in.
-const done = location.search.includes('complete') // ?complete previews the end screen
-export const PROGRESS: Progress = {
-  role: 'crew',
-  recovered: done ? ['miller', 'mann', 'edmunds'] : [],
-  transmissions: [],
-  complete: done,
-}
-
+// Placeholder data (no flags, no hidden records) for what the backend does not serve yet.
 export const MOCK = {
   miller: {
     status: { station_id: 'MLR-0417', state: 'NO RESPONSE', last_contact: 'T+01:10',
