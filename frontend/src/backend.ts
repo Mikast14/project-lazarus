@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import type { PlanetId } from './data'
 
 export type LinkState = 'checking' | 'online' | 'offline'
 
@@ -86,6 +87,19 @@ export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
     return { ok: false, status: 'offline', error: 'station link offline' }
   }
 }
+
+// Mission progress: the stations whose flag the backend has verified (GET /api/progress, POST /api/verify).
+/** ?complete behind the URL previews the end screen without a backend. */
+export const PREVIEW_END = location.search.includes('complete')
+let recovered: PlanetId[] = PREVIEW_END ? ['miller', 'mann', 'edmunds'] : []
+const watchers = new Set<() => void>()
+export function setRecovered(next: unknown) {
+  if (!Array.isArray(next) || PREVIEW_END) return
+  recovered = next
+  watchers.forEach(w => w())
+}
+export const loadProgress = () => api('/progress').then(body => setRecovered((body as { recovered?: unknown } | null)?.recovered))
+export const useRecovered = () => useSyncExternalStore(w => { watchers.add(w); return () => watchers.delete(w) }, () => recovered)
 
 const RETRY_MS = 5_000
 

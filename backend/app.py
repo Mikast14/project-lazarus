@@ -1,3 +1,4 @@
+import hmac
 import math
 import os
 import secrets
@@ -6,7 +7,7 @@ import time
 from flask import Flask, jsonify, request
 
 import auth
-from database import get_db, init_db, planets
+from database import get_db, get_flag, init_db, planets
 
 app = Flask(__name__)
 
@@ -26,6 +27,53 @@ init_db()   # creates any missing tables; run seed.py once to fill them
 app.register_blueprint(auth.bp)
 for planet in planets():
     app.register_blueprint(planet.bp)
+
+STATIONS = [p.__name__ for p in planets()]   # in mission order
+
+
+def recovered():
+    """The stations whose flag has been verified, in mission order."""
+    conn = get_db()
+    solved = {row["planet"] for row in conn.execute("SELECT planet FROM progress")}
+    conn.close()
+    return [name for name in STATIONS if name in solved]
+
+
+@app.before_request
+def station_lock():
+    """Stations open in mission order (KAN-49): /api/mann/... answers only once Miller's flag is
+    verified, /api/edmunds/... only after Mann's. The /status of a station stays open."""
+    parts = request.path.split("/")   # ['', 'api', 'mann', 'reports']
+    if len(parts) > 3 and parts[2] in STATIONS and parts[3] != "status":
+        solved = recovered()
+        for name in STATIONS[:STATIONS.index(parts[2])]:
+            if name not in solved:
+                return jsonify({"error": f"station locked: recover the {name.capitalize()} transmission first"}), 403
+
+
+@app.get("/api/progress")
+def progress():
+    return jsonify({"recovered": recovered()})
+
+
+@app.post("/api/verify")
+@auth.login_required
+def verify():
+    """Checks a flag (KAN-49). A correct one marks its station as recovered; this is the only
+    thing that writes mission progress."""
+    data = request.get_json(silent=True)
+    flag = data.get("flag") if isinstance(data, dict) else None
+    if not isinstance(flag, str):
+        return jsonify({"error": "flag is required (text)"}), 400
+    for name in STATIONS:
+        if hmac.compare_digest(flag.strip().encode(), get_flag(name).encode()):
+            conn = get_db()
+            conn.execute("INSERT OR IGNORE INTO progress (planet) VALUES (?)", (name,))
+            conn.commit()
+            conn.close()
+            return jsonify({"planet": name, "recovered": recovered()})
+    return jsonify({"error": "transmission key not recognised"}), 400
+
 
 @app.get("/api/status")
 def status():
