@@ -162,11 +162,17 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   planeetbestand de stap, met een functie `hints(conn)` die de hints voor die stap teruggeeft, van
   vaag naar specifiek; NEXT HINT loopt daar doorheen. Edmunds kijkt welke van de twee fouten al
   zijn aangetoond. Sinds KAN-49 schrijft `/api/verify` naar `progress`, dus TARS
-  volgt de speler ook op het navigatiescherm. Fabio en Anselm moeten `hints(conn)`
-  toevoegen aan `miller.py` en `mann.py`; tot dan zegt TARS dat hij voor die stations niets heeft.
+  volgt de speler ook op het navigatiescherm. Miller heeft `hints(conn)` (zie hieronder); Anselm
+  moet het nog toevoegen aan `mann.py`, tot dan zegt TARS dat hij voor Mann niets heeft.
   Een nieuwe hint kan één keer per dertig minuten (`HINT_WAIT_S` in `app.py`); de backend houdt dat
   bij in de tabel `hints_given`. Een hint die al gegeven is kan altijd opnieuw gelezen worden.
   `seed.py` draaien zet de wachttijd terug. Bekeken via losse schermafbeeldingen, niet in de echte app.
+- **Miller-hints (Fabio, 6 december, via `fabio-test` in `main`).** `hints(conn)` in
+  `miller.py` met drie stappen van elk drie hints: het geheime bericht vinden, het spoor naar het
+  archief volgen, het archief ontsleutelen. Omdat Miller niets wegschrijft, houdt de nieuwe tabel
+  `miller_events` bij welke stap `crew` heeft gehaald (`internal_read`, `archive_opened`); officers
+  tellen niet mee. Na `miller` in `progress` (KAN-49) geeft TARS een gratis statusregel. Regel 81 van
+  `test_edmunds.py` aangepast: Miller heeft nu wel hints. Na het binnenhalen `seed.py` opnieuw draaien.
 - **KAN-49, missievoortgang en planeten op slot (5 december, nog niet gecommit, niet in de browser
   bekeken).** `POST /api/verify` met `{"flag": ...}` vergelijkt met de drie vlaggen en zet het
   station in `progress`; `GET /api/progress` geeft `{"recovered": [...]}`. `station_lock` in `app.py`
@@ -237,6 +243,12 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - **KAN-53**: walkthrough en bouwdossier. Wacht op KAN-51 en KAN-52.
 
 ### Voor Fabio, bij het bouwen van de VM (KAN-52)
+
+`deploy/setup-vm.sh` (6 december, in `main`, nog niet op een echte VM getest) doet de punten hieronder op Ubuntu Server 24.04: gunicorn als account `lazarus` via systemd,
+nginx op poort 80 met `/api/` naar 127.0.0.1:5001, flags en sleutels in `/etc/lazarus/lazarus.env`
+(alleen root), database alleen leesbaar voor `lazarus`. Draaien met `sudo bash deploy/setup-vm.sh`
+vanuit een clone van de repo; het vraagt de drie flags. Opnieuw draaien na nieuwe code kan.
+`.gitattributes` houdt `.sh` op LF-regeleinden.
 
 - `FLAG_MILLER`, `FLAG_MANN`, `FLAG_EDMUNDS`, `SECRET_KEY` en `ADVICE_KEY` zetten in een bestand
   buiten de repo dat alleen het backend-account mag lezen.

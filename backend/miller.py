@@ -41,7 +41,21 @@ CREATE TABLE IF NOT EXISTS miller_sensor_readings (
     wave_height_m   REAL NOT NULL,
     hull_stress_pct REAL NOT NULL
 );
+
+-- How far the crew has come, so TARS knows which hints to give (hints() below). One row per step
+-- reached: 'internal_read' (vulnerability 1 shown) and 'archive_opened' (right access code given).
+CREATE TABLE IF NOT EXISTS miller_events (
+    event TEXT PRIMARY KEY,
+    at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
+
+
+def _reached(conn, event):
+    """Notes a step the crew reached. Officers are skipped: they may read everything anyway."""
+    if g.user["role"] == "crew":
+        conn.execute("INSERT OR IGNORE INTO miller_events (event) VALUES (?)", (event,))
+        conn.commit()
 
 
 @bp.get("/status")
@@ -81,6 +95,8 @@ def message(code):
     # Deliberate flaw (KAN-40, vulnerability 1). Do not fix it: this is the challenge.
     conn = get_db()
     row = conn.execute("SELECT * FROM miller_messages WHERE code = ?", (code.upper(),)).fetchone()
+    if row is not None and row["internal"]:
+        _reached(conn, "internal_read")
     conn.close()
     if row is None:
         return jsonify({"error": "no message with that code"}), 404
@@ -120,11 +136,13 @@ def archive():
     conn = get_db()
     access = conn.execute("SELECT code, cipher_key FROM miller_archive_access").fetchone()
     readings = _readings(conn)
-    conn.close()
 
     given = request.args.get("code", "").strip().upper()
     if access is None or not secrets.compare_digest(given, access["code"]):
+        conn.close()
         return jsonify({"error": "access code rejected"}), 403
+    _reached(conn, "archive_opened")
+    conn.close()
 
     content = _export(readings, "2067-03-02T07:46:00Z",
                       transmissions=TRANSMISSIONS,
@@ -141,6 +159,39 @@ def archive():
         "encoding": "base64",
         "data": base64.b64encode(sealed).decode(),
     })
+
+
+# What TARS says when asked (GET /api/hints/<n>), per step, from vague to specific.
+HINTS_FIND = [
+    "The log is not the whole story. Some entries are classified, but every message has a code.",
+    "Public messages sometimes quote other messages. Read the relay traffic closely.",
+    "The station hides classified messages from the list. Ask for one directly by its code: "
+    "it only checks that you are signed in.",
+]
+HINTS_FOLLOW = [
+    "Classified messages refer to each other. Follow the trail.",
+    "Somewhere the station tells an officer where the backup of the sensor data is kept, and how "
+    "to get in.",
+    "That message gives an access code. Enter it in the SENSOR ARCHIVE panel.",
+]
+HINTS_DECRYPT = [
+    "The archive is locked, but its header tells you exactly how it was locked.",
+    "XOR with a short key that repeats. If you know how the plaintext starts, you can work out the key.",
+    "The station publishes its telemetry in the same format as the archive. Compare the first four "
+    "characters. CyberChef can do the rest.",
+]
+
+
+def hints(conn):
+    """The hints for the step the crew has reached, or one status line once flag 1 is in."""
+    if conn.execute("SELECT 1 FROM progress WHERE planet = 'miller'").fetchone():
+        return "Transmission recovered. Mann is next."
+    reached = {row["event"] for row in conn.execute("SELECT event FROM miller_events")}
+    if "internal_read" not in reached:
+        return HINTS_FIND
+    if "archive_opened" not in reached:
+        return HINTS_FOLLOW
+    return HINTS_DECRYPT
 
 
 # The log of the last hours on Miller. {archive_code} is filled in by seed().
