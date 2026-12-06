@@ -234,6 +234,32 @@ def landing_plan():
                     for r in rows])
 
 
+# What TARS says when asked (GET /api/hints/<n>), per step, from vague to specific.
+HINTS_SIMULATE = [
+    "Compare the habitability report with the measurement log. The figures it claims are not the "
+    "figures of the dataset it names.",
+    "The simulation bay says scenarios stop at the last ground reading. Ask who enforces that: the "
+    "station, or the page in front of you.",
+    "Send the simulation request yourself, with a date after the last ground reading. The network "
+    "tab of your browser shows what RUN SIMULATION sends. Then watch the habitability report.",
+]
+HINTS_REVISIONS = [
+    "The report just changed. Look at its history panel: count the audit entries, then look at the "
+    "revision number.",
+    "The station's answer to your simulation said where the previous version is kept. Read that "
+    "answer again in the network tab.",
+    "Every version of the report is still stored, logged or not. Follow the address from that answer "
+    "and count back to the first revision, the one KIPP verified.",
+]
+
+
+def hints(conn):
+    """The hints for the step the crew has reached: first get the report rewritten, then find the original."""
+    rewritten = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM mann_report_revisions WHERE created_by IS NOT NULL)").fetchone()[0]
+    return HINTS_REVISIONS if rewritten else HINTS_SIMULATE
+
+
 def _figures(dataset):
     return {metric: value for d, _, metric, value, _, _ in MEASUREMENTS if d == dataset}
 

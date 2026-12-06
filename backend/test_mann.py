@@ -102,6 +102,16 @@ class MannTest(unittest.TestCase):
         self.assertEqual(len(history()), 1)
         self.assertEqual(answer["assessment"]["previous"], f"/api/mann/reports/{report['id']}/revisions/2")
 
+    def test_hints_follow_the_step(self):
+        self.addCleanup(setattr, app, "HINT_WAIT_S", app.HINT_WAIT_S)
+        app.HINT_WAIT_S = 0
+        hint = lambda: self.get("/api/hints/1")["hint"]   # no ?planet=: Mann is the first unsolved station
+        self.assertEqual(hint(), mann.HINTS_SIMULATE[0])
+        self.simulate(model="baseline", date=LAST)         # as intended: the report is not rewritten
+        self.assertEqual(hint(), mann.HINTS_SIMULATE[0])
+        self.simulate(model="baseline", date="2067-06-01")
+        self.assertEqual(hint(), mann.HINTS_REVISIONS[0])
+
     def test_flag_only_in_the_verified_revision(self):
         report_id = self.assessed()["id"]
         original = self.get(f"/api/mann/reports/{report_id}/revisions/1")
