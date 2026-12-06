@@ -114,6 +114,10 @@ class MannTest(unittest.TestCase):
 
     def test_flag_only_in_the_verified_revision(self):
         report_id = self.assessed()["id"]
+        self.assertIsNone(self.get(f"/api/mann/reports/{report_id}/revisions/1")["flag"])   # the address alone is not enough
+        self.simulate(model="baseline", date=LAST)                                           # nor is a run the screen allows
+        self.assertIsNone(self.get(f"/api/mann/reports/{report_id}/revisions/1")["flag"])
+        self.simulate(model="baseline", date="2067-06-01")                                   # vulnerability 3
         original = self.get(f"/api/mann/reports/{report_id}/revisions/1")
         self.assertEqual((original["author"], original["verdict"], original["flag"]), ("KIPP", "Not habitable.", FLAG))
         self.assertIn("Edmunds", original["body"])

@@ -136,13 +136,23 @@ def revision(report_id, number):
     conn = get_db()
     row = conn.execute("SELECT content, stored_at FROM mann_report_revisions WHERE report_id = ? AND revision = ?",
                        (report_id, number)).fetchone()
-    conn.close()
     if row is None:
+        conn.close()
         return jsonify({"error": "no such revision"}), 404
     content = json.loads(row["content"])
     if content.get("flag") == "{flag}":
-        content["flag"] = get_flag("mann") or "FLAG{local-placeholder-mann}"
+        # Only once the crew has made the station rewrite the report (vulnerability 3). Without
+        # this, the address of revision 1 alone gave the flag away.
+        content["flag"] = (get_flag("mann") or "FLAG{local-placeholder-mann}") if _rewritten(conn) else None
+    conn.close()
     return jsonify({"report": report_id, "revision": number, "stored_at": row["stored_at"], **content})
+
+
+def _rewritten(conn):
+    """Whether a crew member's simulation has made the station rewrite a report."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM mann_report_revisions"
+        " WHERE created_by IN (SELECT id FROM users WHERE role = 'crew'))").fetchone()[0]
 
 
 @bp.get("/measurements")
@@ -255,9 +265,7 @@ HINTS_REVISIONS = [
 
 def hints(conn):
     """The hints for the step the crew has reached: first get the report rewritten, then find the original."""
-    rewritten = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM mann_report_revisions WHERE created_by IS NOT NULL)").fetchone()[0]
-    return HINTS_REVISIONS if rewritten else HINTS_SIMULATE
+    return HINTS_REVISIONS if _rewritten(conn) else HINTS_SIMULATE
 
 
 def _figures(dataset):
