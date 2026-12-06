@@ -112,6 +112,40 @@ class MillerMessagesTest(unittest.TestCase):
         self.assertEqual(content["flag"], "FLAG{test-miller}")
         self.assertEqual(content["transmissions"][0]["from"], "mann-station")
 
+    def test_hints_follow_the_player(self):
+        self.addCleanup(setattr, app, "HINT_WAIT_S", app.HINT_WAIT_S)
+        app.HINT_WAIT_S = 0   # the waiting is tested in test_edmunds
+        hint = lambda: self.client.get("/api/hints/1?planet=miller").get_json()["hint"]
+        self.login("rookie")
+        self.assertEqual(hint(), miller.HINTS_FIND[0])
+        self.client.get("/api/miller/messages/MLR-5D18")                # a public message: no step
+        self.assertEqual(hint(), miller.HINTS_FIND[0])
+        self.client.get("/api/miller/messages/MLR-9B07")                # vulnerability 1 shown
+        self.assertEqual(hint(), miller.HINTS_FOLLOW[0])
+        self.client.get("/api/miller/archive?code=TIDE-000000")         # wrong code: no step
+        self.assertEqual(hint(), miller.HINTS_FOLLOW[0])
+        self.client.get(f"/api/miller/archive?code={self.archive_code}")
+        self.assertEqual(hint(), miller.HINTS_DECRYPT[0])
+        conn = database.get_db()   # what KAN-49 will do after it has verified flag 1
+        conn.execute("INSERT INTO progress (planet) VALUES ('miller')")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.client.get("/api/hints/1?planet=miller").get_json()["total"], 1)
+
+    def test_officers_do_not_move_the_crew_along(self):
+        self.login("commander")
+        self.client.get("/api/miller/messages/MLR-9B07")
+        self.client.get(f"/api/miller/archive?code={self.archive_code}")
+        conn = database.get_db()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM miller_events").fetchone()[0], 0)
+        conn.close()
+
+    def test_hints_give_nothing_away(self):
+        for line in miller.HINTS_FIND + miller.HINTS_FOLLOW + miller.HINTS_DECRYPT:
+            self.assertNotIn("FLAG", line)
+            self.assertNotIn("MLR-", line)    # no message codes
+            self.assertNotIn("TIDE-", line)   # no access code
+
 
 if __name__ == "__main__":
     unittest.main()

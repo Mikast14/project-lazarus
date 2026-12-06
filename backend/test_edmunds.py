@@ -78,7 +78,7 @@ class EdmundsAdviceTest(unittest.TestCase):
         get = lambda path: self.client.get("/api/hints/" + path)
         self.assertEqual(get("1").status_code, 401)
         self.login()
-        self.assertEqual(get("1").status_code, 404)                  # first unsolved station: Miller, no hints yet
+        self.assertEqual(get("1").get_json()["planet"], "miller")    # first unsolved station: Miller
         self.assertEqual(get("1?planet=database").status_code, 404)  # not a station
         self.assertEqual(get("1?planet=edmunds").get_json(),
                          {"planet": "edmunds", "hint": edmunds.HINTS_FORGE[0], "number": 1, "total": len(edmunds.HINTS_FORGE)})
