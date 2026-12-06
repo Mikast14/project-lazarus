@@ -168,6 +168,12 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   Een nieuwe hint kan één keer per dertig minuten (`HINT_WAIT_S` in `app.py`); de backend houdt dat
   bij in de tabel `hints_given`. Een hint die al gegeven is kan altijd opnieuw gelezen worden.
   `seed.py` draaien zet de wachttijd terug. Bekeken via losse schermafbeeldingen, niet in de echte app.
+- **Miller-hints (Fabio, 6 december, branch `fabio-test`, nog niet gecommit).** `hints(conn)` in
+  `miller.py` met drie stappen van elk drie hints: het geheime bericht vinden, het spoor naar het
+  archief volgen, het archief ontsleutelen. Omdat Miller niets wegschrijft, houdt de nieuwe tabel
+  `miller_events` bij welke stap `crew` heeft gehaald (`internal_read`, `archive_opened`); officers
+  tellen niet mee. Na `miller` in `progress` (KAN-49) geeft TARS een gratis statusregel. Regel 81 van
+  `test_edmunds.py` aangepast: Miller heeft nu wel hints. Na het binnenhalen `seed.py` opnieuw draaien.
 - **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
   `/api/users` werkt alleen nog als je bent ingelogd.
 - **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
@@ -228,6 +234,13 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 - **KAN-53**: walkthrough en bouwdossier. Wacht op KAN-51 en KAN-52.
 
 ### Voor Fabio, bij het bouwen van de VM (KAN-52)
+
+`deploy/setup-vm.sh` (6 december, branch `fabio-test`, nog niet gecommit en nog niet op een echte VM
+getest) doet de punten hieronder op Ubuntu Server 24.04: gunicorn als account `lazarus` via systemd,
+nginx op poort 80 met `/api/` naar 127.0.0.1:5001, flags en sleutels in `/etc/lazarus/lazarus.env`
+(alleen root), database alleen leesbaar voor `lazarus`. Draaien met `sudo bash deploy/setup-vm.sh`
+vanuit een clone van de repo; het vraagt de drie flags. Opnieuw draaien na nieuwe code kan.
+`.gitattributes` houdt `.sh` op LF-regeleinden.
 
 - `FLAG_MILLER`, `FLAG_MANN`, `FLAG_EDMUNDS`, `SECRET_KEY` en `ADVICE_KEY` zetten in een bestand
   buiten de repo dat alleen het backend-account mag lezen.
