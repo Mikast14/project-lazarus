@@ -161,19 +161,28 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
   missievolgorde dat nog niet in de tabel `progress` staat. Binnen een station bepaalt het
   planeetbestand de stap, met een functie `hints(conn)` die de hints voor die stap teruggeeft, van
   vaag naar specifiek; NEXT HINT loopt daar doorheen. Edmunds kijkt welke van de twee fouten al
-  zijn aangetoond. **Dit leunt op KAN-49:** nog niets schrijft naar `progress`, dus op het
-  navigatiescherm wijst TARS voorlopig altijd naar Miller. KAN-49 moet na een goedgekeurde vlag
-  een rij met `miller`, `mann` of `edmunds` in `progress` zetten. Fabio en Anselm moeten `hints(conn)`
-  toevoegen aan `miller.py` en `mann.py`; tot dan zegt TARS dat hij voor die stations niets heeft.
+  zijn aangetoond. Sinds KAN-49 schrijft `/api/verify` naar `progress`, dus TARS
+  volgt de speler ook op het navigatiescherm. Miller heeft `hints(conn)` (zie hieronder); Anselm
+  moet het nog toevoegen aan `mann.py`, tot dan zegt TARS dat hij voor Mann niets heeft.
   Een nieuwe hint kan één keer per dertig minuten (`HINT_WAIT_S` in `app.py`); de backend houdt dat
   bij in de tabel `hints_given`. Een hint die al gegeven is kan altijd opnieuw gelezen worden.
   `seed.py` draaien zet de wachttijd terug. Bekeken via losse schermafbeeldingen, niet in de echte app.
-- **Miller-hints (Fabio, 6 december, branch `fabio-test`, nog niet gecommit).** `hints(conn)` in
+- **Miller-hints (Fabio, 6 december, via `fabio-test` in `main`).** `hints(conn)` in
   `miller.py` met drie stappen van elk drie hints: het geheime bericht vinden, het spoor naar het
   archief volgen, het archief ontsleutelen. Omdat Miller niets wegschrijft, houdt de nieuwe tabel
   `miller_events` bij welke stap `crew` heeft gehaald (`internal_read`, `archive_opened`); officers
   tellen niet mee. Na `miller` in `progress` (KAN-49) geeft TARS een gratis statusregel. Regel 81 van
   `test_edmunds.py` aangepast: Miller heeft nu wel hints. Na het binnenhalen `seed.py` opnieuw draaien.
+- **KAN-49, missievoortgang en planeten op slot (5 december, nog niet gecommit, niet in de browser
+  bekeken).** `POST /api/verify` met `{"flag": ...}` vergelijkt met de drie vlaggen en zet het
+  station in `progress`; `GET /api/progress` geeft `{"recovered": [...]}`. `station_lock` in `app.py`
+  weigert `/api/mann/...` tot Miller is opgelost en `/api/edmunds/...` tot Mann is opgelost (403);
+  `/status` blijft open. `get_flag()` geeft zonder omgevingsvariabele nu voor alle drie
+  `FLAG{local-placeholder-<planeet>}`, zodat je lokaal alles kunt doorspelen. Frontend: `PROGRESS`
+  in `data.ts` is weg; `useRecovered()` en `setRecovered()` in `backend.ts` houden de voortgang bij
+  voor de teller, de bakens, het wrak bij Mann en het eindscherm. Een planeet op slot toont LOCKED
+  en weigert de klik. Zonder backend (live site) staat niets op slot. `test_mann.py` en
+  `test_edmunds.py` zetten de eerdere stations in `progress`. Voortgang wissen: `seed.py`.
 - **Twee beveiligingsfixes.** Flask start alleen nog in debug-modus met `FLASK_DEBUG=1`, en
   `/api/users` werkt alleen nog als je bent ingelogd.
 - **Tests.** `backend/test_edmunds.py` test de login, de invoercontrole en het landingsadvies.
@@ -235,8 +244,7 @@ Git 2.56.1 en Node.js 26.13.1 staan op deze pc; de npm-pakketten zijn al geïnst
 
 ### Voor Fabio, bij het bouwen van de VM (KAN-52)
 
-`deploy/setup-vm.sh` (6 december, branch `fabio-test`, nog niet gecommit en nog niet op een echte VM
-getest) doet de punten hieronder op Ubuntu Server 24.04: gunicorn als account `lazarus` via systemd,
+`deploy/setup-vm.sh` (6 december, in `main`, nog niet op een echte VM getest) doet de punten hieronder op Ubuntu Server 24.04: gunicorn als account `lazarus` via systemd,
 nginx op poort 80 met `/api/` naar 127.0.0.1:5001, flags en sleutels in `/etc/lazarus/lazarus.env`
 (alleen root), database alleen leesbaar voor `lazarus`. Draaien met `sudo bash deploy/setup-vm.sh`
 vanuit een clone van de repo; het vraagt de drie flags. Opnieuw draaien na nieuwe code kan.
@@ -290,7 +298,7 @@ Ieder heeft één hele planeet, van backend tot frontend:
 | KAN-46 | Edmunds · Kwetsbaarheid 5: herkomst en integriteit van landingsadvies niet gecontroleerd (A08) | Gebouwd, in `main` | |
 | KAN-47 | Edmunds · Kwetsbaarheid 6: te ruime rechten om landingsadvies te wijzigen (A01) | Gereed, in `main` | |
 | KAN-48 | Edmunds · Stationsscherm koppelen aan de API (vlag 3) | Gereed, in `main` | |
-| KAN-49 | Oplevering · Missievoortgang en planeten op slot | Nog doen | |
+| KAN-49 | Oplevering · Missievoortgang en planeten op slot | Gebouwd, nog niet gecommit | |
 | KAN-50 | Oplevering · TCP/IP-vragen | Nog doen | |
 | KAN-53 | Oplevering · Walkthrough en bouwdossier | Nog doen | KAN-51, KAN-52 |
 

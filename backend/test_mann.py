@@ -35,6 +35,7 @@ class MannTest(unittest.TestCase):
             for name, role in (("rookie", "crew"), ("commander", "officer"))])
         mann.seed(conn)
         edmunds.seed(conn)
+        conn.execute("INSERT INTO progress (planet) VALUES ('miller')")   # Mann opens after flag 1 (KAN-49)
         conn.commit()
         conn.close()
         os.environ["FLAG_MANN"] = FLAG

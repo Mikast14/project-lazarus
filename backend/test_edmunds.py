@@ -30,6 +30,7 @@ class EdmundsAdviceTest(unittest.TestCase):
             (name, generate_password_hash(name, method="pbkdf2:sha256"), role)   # password = username
             for name, role in (("rookie", "crew"), ("commander", "officer"))])
         edmunds.seed(conn)
+        conn.executemany("INSERT INTO progress (planet) VALUES (?)", [("miller",), ("mann",)])   # Edmunds is open
         conn.commit()
         conn.close()
         self.client = app.app.test_client()
@@ -76,6 +77,10 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.addCleanup(setattr, app, "HINT_WAIT_S", app.HINT_WAIT_S)
         app.HINT_WAIT_S = 0   # the waiting has its own test
         get = lambda path: self.client.get("/api/hints/" + path)
+        conn = database.get_db()
+        conn.execute("DELETE FROM progress")
+        conn.commit()
+        conn.close()
         self.assertEqual(get("1").status_code, 401)
         self.login()
         self.assertEqual(get("1").get_json()["planet"], "miller")    # first unsolved station: Miller
@@ -85,7 +90,7 @@ class EdmundsAdviceTest(unittest.TestCase):
         self.assertEqual(get("0?planet=edmunds").status_code, 404)
         self.assertEqual(get(f"{len(edmunds.HINTS_FORGE) + 1}?planet=edmunds").status_code, 404)
 
-        conn = database.get_db()   # what KAN-49 will do after it has verified flags 1 and 2
+        conn = database.get_db()   # what /api/verify does after flags 1 and 2
         conn.executemany("INSERT INTO progress (planet) VALUES (?)", [("miller",), ("mann",)])
         conn.commit()
         self.assertEqual(get("1").get_json()["planet"], "edmunds")
@@ -97,6 +102,28 @@ class EdmundsAdviceTest(unittest.TestCase):
         conn.commit()
         conn.close()
         self.assertIsNone(get("1").get_json()["planet"])
+
+    def test_progress_comes_from_verified_flags(self):
+        conn = database.get_db()
+        conn.execute("DELETE FROM progress")
+        conn.commit()
+        conn.close()
+        verify = lambda flag: self.client.post("/api/verify", json={"flag": flag})
+        recovered = lambda: self.client.get("/api/progress").get_json()["recovered"]
+        self.assertEqual(verify(database.get_flag("miller")).status_code, 401)
+        self.login()
+        self.assertEqual(recovered(), [])
+        self.assertEqual(self.client.get("/api/edmunds/advice").status_code, 403)   # locked
+        self.assertEqual(self.client.get("/api/edmunds/status").status_code, 200)
+        self.assertEqual(verify("FLAG{guess}").status_code, 400)
+        self.assertEqual(verify(None).status_code, 400)
+        self.assertEqual(verify(f" {database.get_flag('miller')} ").get_json(), {"planet": "miller", "recovered": ["miller"]})
+        self.assertEqual(verify(database.get_flag("miller")).status_code, 200)       # twice is fine
+        self.assertEqual(self.client.get("/api/edmunds/advice").status_code, 403)   # Mann comes first
+        verify(database.get_flag("mann"))
+        self.assertEqual(self.client.get("/api/edmunds/advice").status_code, 200)
+        verify(database.get_flag("edmunds"))
+        self.assertEqual(recovered(), ["miller", "mann", "edmunds"])
 
     def test_list_shows_signed_and_unsigned_advice(self):
         self.login()
