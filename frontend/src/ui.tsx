@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { apiGet, type ApiResult } from './backend'
-import { PLANETS, PROGRESS, VOICES, type LogEntry, type PlanetId, type Row } from './data'
+import { apiGet, useRecovered, type ApiResult } from './backend'
+import { PLANETS, VOICES, type LogEntry, type PlanetId, type Row } from './data'
 import { sfx } from './sound'
 import { Surface } from './Surface'
 import { LEAVE_S, Tars } from './Tars'
@@ -149,13 +149,14 @@ export function Guidance({ id, onClose }: { id?: PlanetId; onClose: () => void }
 }
 
 /** `archive` and `clearance` come from the backend once a station is wired to it; without them the placeholders show. */
-export function Station({ id, readouts, children, archive, clearance = PROGRESS.role }: {
+export function Station({ id, readouts, children, archive, clearance = 'crew' }: {
   id: PlanetId; readouts: [label: string, value: string][]; children: ReactNode
   archive?: { text: string | null; note: string }; clearance?: string
 }) {
   const index = PLANETS.findIndex(x => x.id === id)
   const p = PLANETS[index]
-  const transmission = archive ? archive.text : PROGRESS.transmissions.find(t => t.planet === id)?.text
+  const verified = useRecovered().includes(id)   // its flag was accepted on the navigation screen
+  const transmission = archive?.text ?? (verified ? 'Transmission verified by NAV-COM.' : null)
   const [site, setSite] = useState(false)   // false = station data, true = the landing-site camera
   const [tars, setTars] = useState(false)
   const tab = (on: boolean) => `cursor-pointer border px-3 py-2 text-[10px] tracking-[.3em] ${on ? 'border-(--accent) bg-(--accent)/15 text-(--accent)' : 'border-white/20 bg-black/40 hover:border-(--accent) hover:text-(--accent)'}`

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { useBackendStatus } from './backend'
-import { FLIGHT_S, PLANETS, PROGRESS, type PlanetId } from './data'
+import { api, loadProgress, PREVIEW_END, setRecovered, useBackendStatus, useRecovered } from './backend'
+import { FLIGHT_S, PLANETS, type PlanetId } from './data'
 import { Intro } from './Intro'
 import { Login } from './Login'
 import { Minigame } from './Minigame'
@@ -17,7 +17,7 @@ const craftFor = (id: PlanetId) => (id === 'edmunds' ? 'LANDER 1' : 'RANGER 1') 
 // The intro plays once per browser session, only when arriving at the navigation screen, and not for reduced motion.
 const INTRO_KEY = 'lazarus-intro-seen'
 const wantsIntro = () => {
-  if (location.hash.length > 1 || PROGRESS.complete || matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (location.hash.length > 1 || PREVIEW_END || matchMedia('(prefers-reduced-motion: reduce)').matches) return false
   try { return !sessionStorage.getItem(INTRO_KEY) } catch { return true }   // storage blocked: just play it
 }
 const fromHash = () => PLANETS.find(p => p.id === location.hash.slice(1))?.id ?? null
@@ -33,10 +33,71 @@ const TARGET: Record<PlanetId, [label: string, value: string][]> = {
 }
 const SYSTEMS: [name: string, value: string, ok: boolean][] = [
   ['LIFE SUPPORT', 'NOMINAL', true], ['SPIN GRAVITY', '1.00 G', true], ['HULL', 'NOMINAL', true],
-  ['FUEL', '41 %', true], ['RANGERS', '2 DOCKED', true], ['STATION LINKS', `${PROGRESS.recovered.length} / 3`, PROGRESS.complete],
+  ['FUEL', '41 %', true], ['RANGERS', '2 DOCKED', true],
 ]
 const RETICLE = ['top-0 left-0 border-t border-l', 'top-0 right-0 border-t border-r', 'bottom-0 left-0 border-b border-l', 'bottom-0 right-0 border-b border-r']
 const CORNERS = ['top-3 left-3 border-t border-l', 'top-3 right-3 border-t border-r', 'bottom-3 left-3 border-b border-l', 'bottom-3 right-3 border-b border-r']
+
+const RECOVER_S = 6.5 // how long the scene below holds the screen
+const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#/%'
+
+/** A word that decodes out of noise, letter by letter from the left. */
+function Decode({ text, delay }: { text: string; delay: number }) {
+  const [shown, setShown] = useState('')
+  useEffect(() => {
+    const start = performance.now() + delay * 1000
+    const id = setInterval(() => {
+      const done = Math.floor((performance.now() - start) / 140)   // letters settled so far
+      if (done < -2) return
+      setShown([...text].map((c, i) => (i < done ? c : GLYPHS[Math.floor(Math.random() * GLYPHS.length)])).join(''))
+      if (done >= text.length) clearInterval(id)
+    }, 45)
+    return () => clearInterval(id)
+  }, [text, delay])
+  return <>{shown || '\u00a0'}</>
+}
+
+/** Played when a flag is verified: the station's signal breaks through at the planet, its name decodes, the counter fills. */
+function Recovered({ id, at, count }: { id: PlanetId; at: { left: string; top: string; r: string }; count: number }) {
+  const index = PLANETS.findIndex(p => p.id === id)
+  const p = PLANETS[index], next = PLANETS[index + 1]
+  return (
+    <motion.div {...fade} className="ui pointer-events-none absolute inset-0 z-10" style={{ '--accent': p.color, '--r': at.r } as CSSProperties}>
+      {/* the flash, then the signal rings, centred on the planet */}
+      <motion.div className="absolute inset-0" style={{ background: `radial-gradient(circle at ${at.left} ${at.top}, ${p.color}, transparent 55%)` }}
+        initial={{ opacity: 0 }} animate={{ opacity: [0, 0.75, 0] }} transition={{ duration: 1.6, times: [0, 0.12, 1] }} />
+      <div className="absolute" style={{ left: at.left, top: at.top }}>
+        {[0, 1, 2, 3, 4].map(i => (
+          <motion.span key={i} aria-hidden className="absolute size-[calc(var(--r)*2)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-(--accent)"
+            initial={{ scale: 1, opacity: 0 }} animate={{ scale: 7, opacity: [0, 0.9, 0] }}
+            transition={{ duration: 2.6, delay: 0.15 + i * 0.55, ease: 'easeOut', repeat: 1, repeatDelay: 0.2 }} />
+        ))}
+        <motion.span aria-hidden className="absolute size-[calc(var(--r)*2+22px)] -translate-x-1/2 -translate-y-1/2"
+          initial={{ scale: 3, opacity: 0, rotate: 90 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} transition={{ duration: 1.1, ease: 'easeOut' }}>
+          {RETICLE.map(c => <span key={c} className={`absolute h-3 w-3 border-(--accent) ${c}`} />)}
+        </motion.span>
+      </div>
+      {['top-0', 'bottom-0'].map(edge => (
+        <motion.div key={edge} className={`absolute inset-x-0 bg-black ${edge}`} initial={{ height: 0 }} animate={{ height: '11vh' }}
+          transition={{ duration: 0.9, ease: 'easeInOut' }} />
+      ))}
+      <div role="status" className="absolute inset-x-0 bottom-[15vh] px-6 text-center">
+        <motion.p {...reveal(0.5)} className="text-[10px] tracking-[.5em] text-white/50">SIGNAL ACQUIRED // STATION 0{index + 1}</motion.p>
+        <p className="mt-2 text-4xl font-extralight tracking-[.6em] text-(--accent) [text-shadow:0_0_30px_var(--accent)] md:text-6xl"><Decode text={p.name} delay={0.9} /></p>
+        <motion.p {...reveal(2.4)} className="mt-3 text-xs tracking-[.4em] text-emerald-300">TRANSMISSION RECOVERED</motion.p>
+        <div className="mt-5 flex justify-center gap-3">
+          {PLANETS.map((q, i) => (
+            <motion.span key={q.id} className="h-1 w-16" style={{ background: q.color }} initial={{ opacity: 0.15, scaleX: 1 }}
+              animate={i < count ? { opacity: 1, scaleX: i === count - 1 ? [1, 1.4, 1] : 1 } : {}} transition={{ duration: 0.8, delay: i === count - 1 ? 3.1 : 0 }} />
+          ))}
+        </div>
+        <motion.p {...reveal(3.6)} className="mt-4 text-[10px] tracking-[.4em] text-white/60">
+          {count} / {PLANETS.length} · {next ? <>LINK OPENED: <span style={{ color: next.color }}>{next.name}</span></> : 'ALL STATIONS ANSWERED'}
+        </motion.p>
+      </div>
+    </motion.div>
+  )
+}
 
 // Mission elapsed time. Its own component so the one-second tick does not re-render the scene.
 function Clock() {
@@ -56,6 +117,11 @@ export default function App() {
   const [hovered, setHovered] = useState<PlanetId | null>(null)
   const [notice, setNotice] = useState('')
   const link = useBackendStatus() // live state of the Flask backend
+  const recovered = useRecovered() // stations whose flag the backend has verified
+  const complete = recovered.length === PLANETS.length
+  useEffect(() => { if (link === 'online') loadProgress() }, [link])
+  // Stations open in mission order. The backend enforces it; without a backend (the live site) all three stay open to look at.
+  const lockedBy = (id: PlanetId) => link === 'online' ? PLANETS.slice(0, PLANETS.findIndex(p => p.id === id)).find(p => !recovered.includes(p.id)) : undefined
   const [sound, setSoundOn] = useState(false) // off until the player asks for it
   const [returning, setReturning] = useState(false) // camera is flying back to Gargantua
   const current = useRef(view)
@@ -70,6 +136,7 @@ export default function App() {
   }, [])
   const [asking, setAsking] = useState(false) // TARS is on screen
   const [dismissed, setDismissed] = useState(false) // player closed the ending and kept exploring
+  const [won, setWon] = useState<{ id: PlanetId; at: { left: string; top: string; r: string } } | null>(null) // a flag was just verified
   const labels = useRef<Record<string, HTMLElement | null>>({})
 
   useEffect(() => {
@@ -92,6 +159,8 @@ export default function App() {
 
   const select = (id: PlanetId) => {
     if (view || pending || returning) return
+    const key = lockedBy(id)
+    if (key) { sfx.deny(); setNotice(`${id.toUpperCase()} LOCKED. Recover the ${key.name} transmission first.`); return }
     setPending(id)
     setCraft(craftFor(id))
     sfx.select(); sfx.flight(FLIGHT_S)
@@ -99,15 +168,28 @@ export default function App() {
     // open the station just before the camera settles; near-instant when motion is reduced
     setTimeout(() => { location.hash = id; setPending(null); sfx.arrive() }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : FLIGHT_S * 1000 - 500)
   }
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    sfx.deny()
-    // the backend has no verification endpoint yet; that arrives with the planet challenges
-    setNotice(link === 'online' ? 'NAV-COM ONLINE. Verification not available yet.' : 'NAV-COM OFFLINE. Verification link not connected.')
+    const form = e.currentTarget
+    const answer = link === 'online' ? await api('/verify', { flag: new FormData(form).get('flag') }) as { planet: PlanetId; recovered: PlanetId[] } | null : null
+    if (!answer) {
+      sfx.deny()
+      setNotice(link === 'online' ? 'KEY NOT RECOGNISED.' : 'NAV-COM OFFLINE. Verification link not connected.')
+      return
+    }
+    form.reset()
+    const fresh = !recovered.includes(answer.planet)
+    setRecovered(answer.recovered)   // the counter, the planets and the ending all follow this
+    setNotice(`${answer.planet.toUpperCase()} TRANSMISSION VERIFIED.`)
+    if (!fresh || matchMedia('(prefers-reduced-motion: reduce)').matches) { sfx.arrive(); return }
+    const el = labels.current[answer.planet], p = PLANETS.find(q => q.id === answer.planet)!   // where the planet is on screen right now
+    setWon({ id: answer.planet, at: { left: el?.style.left || p.at[0], top: el?.style.top || p.at[1], r: el?.style.getPropertyValue('--r') || '40px' } })
+    sfx.recover()
+    setTimeout(() => setWon(null), RECOVER_S * 1000)
   }
 
-  const home = !view && !pending && !returning && !intro && !settling
-  const ending = home && PROGRESS.complete && !dismissed
+  const home = !view && !pending && !returning && !intro && !settling && !won
+  const ending = home && complete && !dismissed
   const Station = view && STATIONS[view]
   const target = PLANETS.find(p => p.id === hovered)
   const play = () => { if (home && !ending) { document.body.style.cursor = ''; setPlaying(true) } }   // only from the navigation screen
@@ -126,14 +208,15 @@ export default function App() {
 
       {/* Planet labels are real buttons, so navigation works by keyboard and without WebGL. */}
       {PLANETS.map((p, i) => {
-        const got = PROGRESS.recovered.includes(p.id)
+        const got = recovered.includes(p.id)
+        const locked = !!lockedBy(p.id)
         const on = hovered === p.id
         return (
           // Anchored on the planet's centre; Scene keeps left/top and --r (its radius in pixels) up to date.
           <button key={p.id} ref={el => { labels.current[p.id] = el }} onClick={() => select(p.id)}
             onMouseEnter={() => hover(p.id)} onMouseLeave={() => setHovered(null)}
             onFocus={() => hover(p.id)} onBlur={() => setHovered(null)}
-            aria-label={`${p.name}, ${p.station}, ${got ? 'transmission recovered' : 'no response'}`}
+            aria-label={`${p.name}, ${p.station}, ${got ? 'transmission recovered' : locked ? 'locked' : 'no response'}`}
             style={{ left: p.at[0], top: p.at[1], '--accent': p.color, '--r': '40px' } as CSSProperties}
             className={`ui absolute cursor-pointer outline-none transition-opacity duration-500 ${home && !ending ? 'delay-500' : 'pointer-events-none opacity-0'}`}>
             {/* targeting brackets around the planet */}
@@ -145,9 +228,9 @@ export default function App() {
               <span className="mt-1 flex items-center justify-center gap-2 text-[11px] tracking-[.4em]">
                 <span className="text-[9px] tracking-widest text-white/35">0{i + 1}</span>
                 <span className="text-(--accent)">{p.name}</span>
-                <span className={`h-1.5 w-1.5 rounded-full ${got ? 'bg-emerald-300' : 'bg-amber-300 motion-safe:animate-pulse'}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${got ? 'bg-emerald-300' : locked ? 'bg-white/30' : 'bg-amber-300 motion-safe:animate-pulse'}`} />
               </span>
-              <span className={`mt-0.5 block text-[9px] tracking-[.25em] ${got ? 'text-emerald-300' : 'text-amber-300/80'}`}>{got ? 'TRANSMISSION RECOVERED' : 'NO RESPONSE'}</span>
+              <span className={`mt-0.5 block text-[9px] tracking-[.25em] ${got ? 'text-emerald-300' : locked ? 'text-white/40' : 'text-amber-300/80'}`}>{got ? 'TRANSMISSION RECOVERED' : locked ? 'LOCKED' : 'NO RESPONSE'}</span>
               <span className={`block overflow-hidden text-[9px] tracking-[.25em] text-white/50 transition-all duration-300 ${on ? 'max-h-10 opacity-100' : 'max-h-0 opacity-0'}`}>
                 <span className="mt-1 block border-t border-(--accent)/30 pt-1">{p.station.toUpperCase()}</span>
                 <span className="block">{TARGET[p.id].slice(0, 2).map(([k, v]) => `${k} ${v}`).join(' · ')}</span>
@@ -198,7 +281,7 @@ export default function App() {
             <div className="flex flex-1 items-center justify-between gap-4">
               <ul className="mb-8 hidden w-48 self-end border-l border-white/15 pl-3 text-[10px] tracking-[.2em] md:block">
                 <li className="mb-2 tracking-[.3em] text-white/40">SHIP SYSTEMS</li>
-                {[...SYSTEMS, ['NAV-COM LINK', link === 'checking' ? 'CHECKING' : link.toUpperCase(), link === 'online'] as const].map(([name, value, ok]) => (
+                {[...SYSTEMS, ['STATION LINKS', `${recovered.length} / 3`, complete] as const, ['NAV-COM LINK', link === 'checking' ? 'CHECKING' : link.toUpperCase(), link === 'online'] as const].map(([name, value, ok]) => (
                   <li key={name} className="flex justify-between py-0.5">
                     <span className="text-white/50">{name}</span>
                     <span className={ok ? 'text-white/80' : 'text-amber-300'}>{value}</span>
@@ -228,12 +311,12 @@ export default function App() {
 
             <div className="flex flex-wrap items-end justify-between gap-6">
               <div>
-                <p className="mb-2 text-[10px] tracking-[.4em] text-white/40">{PROGRESS.complete ? 'STATUS // ALL STATIONS RECOVERED' : 'STATUS // THREE STATIONS SILENT'}</p>
+                <p className="mb-2 text-[10px] tracking-[.4em] text-white/40">{complete ? 'STATUS // ALL STATIONS RECOVERED' : 'STATUS // THREE STATIONS SILENT'}</p>
                 <h1 className="text-2xl font-extralight tracking-[.45em] text-white md:text-4xl">
-                  {PROGRESS.complete ? 'MISSION COMPLETE' : 'MISSION LAZARUS'}
+                  {complete ? 'MISSION COMPLETE' : 'MISSION LAZARUS'}
                 </h1>
                 <p className="mt-3 max-w-md text-xs leading-relaxed tracking-widest text-white/60">
-                  {PROGRESS.complete
+                  {complete
                     ? <>All research transmissions recovered.<br />Final destination confirmed: <span className="text-emerald-300">Edmunds' Planet</span>.</>
                     : 'Three lost transmissions. Three possible worlds. One final destination.'}
                 </p>
@@ -242,11 +325,11 @@ export default function App() {
               <div className="pointer-events-auto w-80 border border-white/10 bg-black/40 p-3">
                 <Login link={link} />
                 <p className="flex justify-between text-[10px] tracking-[.3em] text-white/50">
-                  <span>TRANSMISSIONS</span><span className="text-amber-200">{PROGRESS.recovered.length} / {PLANETS.length}</span>
+                  <span>TRANSMISSIONS</span><span className="text-amber-200">{recovered.length} / {PLANETS.length}</span>
                 </p>
                 <ol className="my-3 space-y-1.5">
                   {PLANETS.map((p, i) => {
-                    const got = PROGRESS.recovered.includes(p.id)
+                    const got = recovered.includes(p.id)
                     return (
                       <li key={p.id} className="flex items-center gap-2 text-[10px] tracking-[.2em]">
                         <span className="text-white/30">0{i + 1}</span>
@@ -259,7 +342,7 @@ export default function App() {
                   })}
                 </ol>
                 <form onSubmit={submit} className="flex gap-2">
-                  <input aria-label="Transmission key" placeholder="TRANSMISSION KEY" autoComplete="off" spellCheck={false}
+                  <input name="flag" required aria-label="Transmission key" placeholder="TRANSMISSION KEY" autoComplete="off" spellCheck={false}
                     className="min-w-0 flex-1 border border-white/15 bg-transparent px-2 py-1 text-[11px] tracking-wider placeholder:text-white/25" />
                   <button className="cursor-pointer border border-amber-200/40 px-2 text-[10px] tracking-[.2em] text-amber-200 hover:bg-amber-200/10">VERIFY</button>
                 </form>
@@ -294,6 +377,7 @@ export default function App() {
             </div>
           </motion.div>
         )}
+        {won && <Recovered key="won" id={won.id} at={won.at} count={recovered.length} />}
         {flight && (
           <motion.div key={flight.title} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }}
             className="ui pointer-events-none absolute inset-0" style={{ '--accent': flight.color } as CSSProperties}>
